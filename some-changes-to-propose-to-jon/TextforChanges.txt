@@ -1,0 +1,3 @@
+Refactor wxWidgets detection in PluginConfigure.cmake to support legacy MSVC, vcpkg wxWidgets, and CONFIG‑mode builds.
+
+Refactor wxWidgets detection in PluginConfigure.cmake to support legacy MSVC, vcpkg wxWidgets, and CONFIG‑mode builds.

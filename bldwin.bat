@@ -26,6 +26,7 @@ REM 1. Define paths
 REM ------------------------------------------------------------
 set PLUGIN_ROOT=%cd%
 set BUILD_DIR=%PLUGIN_ROOT%\build
+set BUILD_DIR64==%PLUGIN_ROOT%\build64
 set PLUGIN_BUILD=%BUILD_DIR%\RelWithDebInfo
 
 set OCPN_ROOT=C:\Users\fcgle\source\opencpn
@@ -42,11 +43,15 @@ for %%D in ("%PLUGIN_ROOT%") do set PLUGIN_NAME=%%~nxD
 echo Plugin name detected: %PLUGIN_NAME%
 
 REM ------------------------------------------------------------
-REM 3. Remove build directory if it exists
+REM 3. Remove build directories if they exist
 REM ------------------------------------------------------------
 if exist "%BUILD_DIR%" (
     echo Removing existing build directory...
     rmdir /S /Q "%BUILD_DIR%"
+)
+if exist "%BUILD_DIR64%" (
+    echo Removing existing build directory...
+    rmdir /S /Q "%BUILD_DIR64%"	
 )
 
 echo Creating fresh build directory...
@@ -58,19 +63,19 @@ REM ------------------------------------------------------------
 cd "%BUILD_DIR%"
 
 echo Configuring plugin build...
-cmake -T v143 -A Win32 -DOCPN_TARGET=MSVC ..
+cmake -T v143 -A Win32 -DOCPN_TARGET=MSVC .. >>OUTPUT.TXT 2>&1
 
 echo Building plugin (RelWithDebInfo)...
-cmake --build . --config RelWithDebInfo
+cmake --build . --config RelWithDebInfo >>OUTPUT.TXT 2>&1
 
 REM ------------------------------------------------------------
 REM 5. Generate Tarball and XML metadata
 REM ------------------------------------------------------------
 echo Running CPack to generate tarball and XML metadata...
-cmake --build . --config RelWithDebInfo --target package
+cmake --build . --config RelWithDebInfo --target package >>OUTPUT.TXT 2>&1
 
 REM ------------------------------------------------------------
-REM 6. Insert metadata.xml into tarball (DOUBLE‑TAR REPACK)
+REM 6. Insert metadata.xml into tarball - DOUBLE TAR REPACK
 REM ------------------------------------------------------------
 
 for %%f in (%PLUGIN_NAME%-*.xml) do set XML_FILE=%%f
