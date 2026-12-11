@@ -54,6 +54,8 @@ Changes from the old per-job uploads:
 
 ## One-time setup
 
+**Schemas:** `ci/ocpn-plugins.xsd` and the `ci/ocpn-plugin.xsd` it includes are pinned copies from OpenCPN/plugins; keep both.
+
 **Cloudsmith:** `CLOUDSMITH_API_KEY` as before (project environment variable or
 context). It must be able to write to the plugin's alpha, beta and prod repositories.
 
