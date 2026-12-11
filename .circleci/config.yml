@@ -15,22 +15,21 @@ parameters:
         type: string
         default: master
 
-# Branch pushes: alpha (non-master) and beta (master) builds, uploaded automatically
-# once every platform has built and passed the publication checks.
+# Pushes to other branches: alpha builds, uploaded automatically once every
+# platform has built and passed the publication checks.
 std-filters: &std-filters
     filters:
         branches:
             ignore:
+            - master
             - devel
             - tmp
-# Tag pushes: releases (prod when the tag is on master). They stop for approval
-# before anything is uploaded, then open the OpenCPN/plugins catalogue PR.
+# Push to master: a prod release, as in weather_routing_pi. It stops for approval
+# before anything is uploaded, then opens the OpenCPN/plugins catalogue PR.
 release-filters: &release-filters
     filters:
         branches:
-            ignore: /.*/
-        tags:
-            only: /.*/
+            only: master
 
 workflows:
     build_all:
@@ -167,7 +166,7 @@ workflows:
               requires: [publication-upload]
               <<: *release-filters
           - catalogue-pr:
-              context: opencpn-plugins-catalogue
+              context: opencpn-plugins-pr
               requires: [catalogue-dry-run]
               <<: *release-filters
 

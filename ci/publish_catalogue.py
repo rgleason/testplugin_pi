@@ -21,7 +21,8 @@ push (only this mode reads the token):
     reviewed dry run in --expect;
   * refuses a token whose account can write to OpenCPN/plugins directly;
   * pushes the branch to the fork over HTTPS and opens the PR fork:branch -> OpenCPN/plugins.
-The token (CATALOGUE_GITHUB_TOKEN, classic, public_repo scope) reaches git only through
+The token (CATALOGUE_GITHUB_TOKEN, classic, public_repo scope, CircleCI context
+opencpn-plugins-pr as in weather_routing_pi) reaches git only through
 environment variables, never a command line, and is never printed.
 """
 import argparse
@@ -79,7 +80,7 @@ def prepare(staged, out, base, upstream, precheck):
     out.mkdir(parents=True, exist_ok=False)
     if pub["channel"] != "prod":
         note = (f"skipped: channel is {pub['channel']} ({pub['repository']}); "
-                "only prod releases (an annotated tag on master) go to the catalogue")
+                "only prod releases (a push to master) go to the catalogue")
         (out / "SUMMARY.txt").write_text(note + "\n", encoding="utf-8")
         (out / "catalogue.diff").write_text("", encoding="utf-8")
         print(note)
@@ -219,7 +220,7 @@ def push(staged, out, base, upstream, expect, fork):
         return 1
     token = os.environ.get(TOKEN_VAR, "")
     if not token:
-        print(f"REFUSED: {TOKEN_VAR} is not set (CircleCI context opencpn-plugins-catalogue)")
+        print(f"REFUSED: {TOKEN_VAR} is not set (CircleCI context opencpn-plugins-pr)")
         return 1
     status, user = github("GET", "/user", token)
     if status != 200:

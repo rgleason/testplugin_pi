@@ -2,18 +2,19 @@
 
 The template's build jobs no longer upload on their own. Every platform builds
 first; then one job checks the whole set together, and only then is anything
-uploaded, all or nothing. A release (an annotated tag on master) also stops for
-your approval and then opens the OpenCPN/plugins catalogue pull request.
+uploaded, all or nothing. A push to master is a release, as in weather_routing_pi:
+it stops for your approval, uploads to the prod repository and then opens the
+OpenCPN/plugins catalogue pull request.
 
 The build OS list is unchanged: it is whatever `.circleci/config.yml` builds.
 
 ## The flow
 
 ```
-branch push (alpha / beta)
+push to any other branch (alpha)
   all build jobs → publication-stage → publication-upload            (no approval)
 
-tag push (release)
+push to master (prod release)
   all build jobs → publication-stage → catalogue-precheck
     → hold-for-release-approval (you approve)
     → publication-upload → catalogue-dry-run → catalogue-pr          (prod only)
@@ -27,22 +28,28 @@ tag push (release)
 | `hold-for-release-approval` | | You check `staged/publication.json` and `catalogue-precheck/SUMMARY.txt`, then approve. |
 | `publication-upload` | `ci/publish_upload.py` | Re-checks every SHA-256 and the API key. For prod, refuses if any package of this version is already in the repository (a released version is never replaced). Uploads every file and waits for Cloudsmith to process each one. If one fails, deletes every package this run uploaded (`rollback.json`); otherwise writes `published.json`. With `run_workflow_deploy=false` it only checks. |
 | `catalogue-dry-run` | `ci/publish_catalogue.py prepare` | Prod only (skipped otherwise). Clones OpenCPN/plugins, makes branch `<package>-<version>`, removes this plugin's older XML for the same target, target-version and arch, adds the new ones. Refuses a downgrade, and refuses to replace the same version from another build. Runs upstream's checks: `xmllint` with `ocpn-plugins.xsd`, `tools/check-metadata-urls` (URLs must be live now) and `git diff --check`. Keeps `SUMMARY.txt`, `catalogue.diff`, `pull-request.md` and the XML as artifacts. |
-| `catalogue-pr` | `ci/publish_catalogue.py push` | Prod only. Rebuilds the change and refuses unless it is byte-identical to the dry run. Refuses a token whose account can write to OpenCPN/plugins directly. Pushes the branch to the fork over HTTPS and opens the PR into OpenCPN/plugins. An OpenCPN maintainer merges it. |
+| `catalogue-pr` | `ci/publish_catalogue.py push` | Prod only. Rebuilds the change and refuses unless it is byte-identical to the dry run. Refuses a token whose account can write to OpenCPN/plugins directly. Pushes the branch to the fork over HTTPS and opens the PR into OpenCPN/plugins with `CATALOGUE_GITHUB_TOKEN` (context `opencpn-plugins-pr`). An OpenCPN maintainer merges it. |
 
-## Channels (unchanged from the template)
+## Channels
 
 | Push | Repository | Version | Approval | Catalogue PR |
 |---|---|---|---|---|
-| non-master branch, no tag | `<user>/<repo>-alpha` | `<version>+<pipeline>.<commit>` | no | no |
-| master, no tag | `<user>/<repo>-beta` | `<version>+<pipeline>.<commit>` | no | no |
-| annotated tag, not on master | `<user>/<repo>-beta` | the tag | yes | no (skipped) |
-| annotated tag on master | `<user>/<repo>-prod` | the tag | yes | yes |
+| master | `<user>/<repo>-prod` | `CMakeLists.txt` version, e.g. `1.0.368.0` | yes | yes |
+| any other branch | `<user>/<repo>-alpha` | `<version>+<pipeline>.<commit>` | no | no |
+
+Tags no longer start a pipeline, and a tag on a master commit does not change its
+version. Branches `devel` and `tmp` are not built.
+
+Every push to master needs a new version in `CMakeLists.txt`: a released version is
+never replaced. `catalogue-precheck` (before the approval) refuses a version already in
+the catalogue, and `publication-upload` refuses one already in the prod repository. To push to master without releasing,
+just don't approve the hold.
 
 Changes from the old per-job uploads:
 
 - Nothing is uploaded unless every platform built and the whole set passed. A
   failed platform used to leave a partial release on Cloudsmith.
-- Alpha and beta builds of one pipeline now share one version (`+<pipeline number>`);
+- Alpha builds of one pipeline now share one version (`+<pipeline number>`);
   each job used to get its own (`+<job number>`).
 - Prod is never overwritten: an existing version blocks the release. Alpha and beta
   still replace a file of the same name and version (`--republish`), as before; a
@@ -59,33 +66,25 @@ Changes from the old per-job uploads:
 **Cloudsmith:** `CLOUDSMITH_API_KEY` as before (project environment variable or
 context). It must be able to write to the plugin's alpha, beta and prod repositories.
 
-**GitHub, for the catalogue PR:**
-- A fork of OpenCPN/plugins (default `rgleason/plugins`; pipeline parameter `catalogue_fork`).
-- A **classic** token with only the `public_repo` scope, from the fork's owner. A
-  fine-grained token cannot open a PR into a repository you don't own. The account
+**GitHub and CircleCI, for the catalogue PR: the same as weather_routing_pi.**
+- Fork of OpenCPN/plugins: `rgleason/plugins` (pipeline parameter `catalogue_fork`).
+- A **classic** token with only the `public_repo` scope, from the fork's owner (a
+  fine-grained token cannot open a PR into a repository you don't own). The account
   must not have write access to OpenCPN/plugins: the script refuses such a token.
-
-**CircleCI context `opencpn-plugins-catalogue`** (Organization Settings → Contexts),
-shared by all plugins:
-- Environment variable `CATALOGUE_GITHUB_TOKEN` = the token above.
-- Project restriction: add each plugin project that releases with this pipeline.
-- Expression restriction: the release jobs run in tag pipelines, which have no branch,
-  so don't restrict to `pipeline.git.branch == "master"` (Weather Routing's context does;
-  keep the two contexts separate). `pipeline.git.tag != ""` limits it to tag pipelines.
-- Only `catalogue-pr` uses this context.
+- CircleCI context **`opencpn-plugins-pr`**, shared with weather_routing_pi, with the
+  token as `CATALOGUE_GITHUB_TOKEN`. Its project restriction must include this
+  project. Its expression restriction `pipeline.git.branch == "master"` fits, because
+  releases run on master. Only `catalogue-pr` uses this context.
 
 ## Releasing
 
-1. Bump the version in `CMakeLists.txt` on master and push. This beta build is the
-   last check.
-2. Tag the release commit on master with an annotated tag and push the tag:
-   `git tag -a v1.2.3.0 -m "v1.2.3.0"` and `git push origin v1.2.3.0`.
-3. In CircleCI, open the `release` workflow. Before approving, check
+1. Set the new version and date in `CMakeLists.txt`, commit, and push to master.
+2. In CircleCI, open the `release` workflow. Before approving, check
    `publication-stage` → Artifacts → `staged/publication.json` (channel `prod`, the
    right version and commit) and `catalogue-precheck/SUMMARY.txt` (files removed
    and added; the only expected warning is that the tarball URLs aren't live yet).
-4. Approve `hold-for-release-approval`. The upload, dry run and PR follow. Read
-   `catalogue-dry-run/SUMMARY.txt`; the PR link is in the `catalogue-pr` log.
+3. Approve `hold-for-release-approval`. The upload to prod, the dry run and the PR
+   follow. Read `catalogue-dry-run/SUMMARY.txt`; the PR link is in the `catalogue-pr` log.
 
 To build and check without uploading anything, trigger a pipeline with
 `run_workflow_deploy=false`.
