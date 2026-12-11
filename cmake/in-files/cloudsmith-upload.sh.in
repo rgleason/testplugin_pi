@@ -7,8 +7,9 @@
 # The repository depends on the branch and use of tag to determine which repo.
 # ALPHA: Non-master branch no tag
 # BETA: Non-master branch with annotated tag
-# PROD: Master branch (a push to master is a release, as in weather_routing_pi);
-#       version is the CMakeLists.txt version, tags are ignored
+# PROD: Master branch push (a release, as in weather_routing_pi); version is the
+#       CMakeLists.txt version. A tag pipeline always goes to BETA with the tag as
+#       version: prod releases come from master pushes only.
 #
 # If this script is used on CIRCLECI, TRAVIS or APPVEYOR it will upload the correct files to the chosen repository
 # If this script is used locally it will build the correct artifacts but will not do the upload
@@ -148,7 +149,7 @@ if [ "$BUILD_TAG" = "" ] && [ "$tag" != "" ]; then
     BUILD_TAG=$tag
     echo "Build tag: $BUILD_TAG"
 fi
-if [ "$BUILD_BRANCH" = "" ]; then
+if [ "$BUILD_BRANCH" = "" ] && [ "$TRAVIS" ]; then
     build_commit=$(git show -s --format=%d $BUILD_TAG)
     is_master=$(echo $build_commit | awk '/\/master/ {print}')
     if [ "$is_master" != "" ] || [ "$TRAVIS" ]; then

@@ -30,6 +30,14 @@ release-filters: &release-filters
     filters:
         branches:
             only: master
+# Tag pushes: beta releases (tag as the version), unchanged: they stop for approval
+# before anything is uploaded. Beta never goes to the OpenCPN catalogue.
+tag-filters: &tag-filters
+    filters:
+        branches:
+            ignore: /.*/
+        tags:
+            only: /.*/
 
 workflows:
     build_all:
@@ -169,6 +177,75 @@ workflows:
               context: opencpn-plugins-pr
               requires: [catalogue-dry-run]
               <<: *release-filters
+
+    tagged:
+        jobs:
+## ----------------------
+## OpenCPN 5.8 Plugins  (Also work in 5.10)
+## ----------------------
+          - build-android-arm64:
+              <<: *tag-filters
+          - build-flatpak-aarch64-2408:
+              <<: *tag-filters
+          - build-flatpak-x86-2408:
+              <<: *tag-filters
+          - build-flatpak-aarch64-2508:
+              <<: *tag-filters
+          - build-flatpak-x86-2508:
+              <<: *tag-filters
+## Flatpak 26.08 runtime for OpenCPN 5.16
+          - build-flatpak-aarch64-2608:
+              <<: *tag-filters
+          - build-flatpak-x86-2608:
+              <<: *tag-filters
+          - build-msvc-wx32-2022:
+              <<: *tag-filters
+          - build-msvc-wx33-win64:
+              <<: *tag-filters
+          - build-debian-arm64-13-trixie:
+              <<: *tag-filters
+          - build-debian-x86_64-13-trixie:
+              <<: *tag-filters
+          - build-debian-arm64-12-bookworm:
+              <<: *tag-filters
+          - build-debian-x86_64-12-bookworm:
+              <<: *tag-filters
+## Debian 14 forky (testing)
+          - build-debian-arm64-14-forky:
+              <<: *tag-filters
+          - build-debian-x86_64-14-forky:
+              <<: *tag-filters
+          - build-macos-universal:
+              <<: *tag-filters
+          - publication-stage:
+              requires:
+                - build-android-arm64
+                - build-flatpak-aarch64-2408
+                - build-flatpak-x86-2408
+                - build-flatpak-aarch64-2508
+                - build-flatpak-x86-2508
+                - build-flatpak-aarch64-2608
+                - build-flatpak-x86-2608
+                - build-msvc-wx32-2022
+                - build-msvc-wx33-win64
+                - build-debian-arm64-13-trixie
+                - build-debian-x86_64-13-trixie
+                - build-debian-arm64-12-bookworm
+                - build-debian-x86_64-12-bookworm
+                - build-debian-arm64-14-forky
+                - build-debian-x86_64-14-forky
+                - build-macos-universal
+              <<: *tag-filters
+          - catalogue-precheck:
+              requires: [publication-stage]
+              <<: *tag-filters
+          - hold-for-release-approval:
+              type: approval
+              requires: [publication-stage, catalogue-precheck]
+              <<: *tag-filters
+          - publication-upload:
+              requires: [hold-for-release-approval]
+              <<: *tag-filters
 
 orbs:
     cloudsmith: cloudsmith/cloudsmith@3.0.0

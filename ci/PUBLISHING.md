@@ -14,6 +14,10 @@ The build OS list is unchanged: it is whatever `.circleci/config.yml` builds.
 push to any other branch (alpha)
   all build jobs → publication-stage → publication-upload            (no approval)
 
+tag push (beta, unchanged)
+  all build jobs → publication-stage → catalogue-precheck (skipped)
+    → hold-for-release-approval (you approve) → publication-upload
+
 push to master (prod release)
   all build jobs → publication-stage → catalogue-precheck
     → hold-for-release-approval (you approve)
@@ -35,9 +39,13 @@ push to master (prod release)
 | Push | Repository | Version | Approval | Catalogue PR |
 |---|---|---|---|---|
 | master | `<user>/<repo>-prod` | `CMakeLists.txt` version, e.g. `1.0.368.0` | yes | yes |
-| any other branch | `<user>/<repo>-alpha` | `<version>+<pipeline>.<commit>` | no | no |
+| any other branch, no tag | `<user>/<repo>-alpha` | `<version>+<pipeline>.<commit>` | no | no |
+| any other branch, commit has a tag | `<user>/<repo>-beta` | the tag | no | no |
+| tag push (workflow `tagged`) | `<user>/<repo>-beta` | the tag | yes | no |
 
-Tags no longer start a pipeline, and a tag on a master commit does not change its
+Alpha and beta work as before. The only change is that prod now comes from a push to
+master, not from a tag: a tag pipeline always goes to beta, even when the tagged
+commit is on master, and a tag on a master commit does not change a master release's
 version. Branches `devel` and `tmp` are not built.
 
 Every push to master needs a new version in `CMakeLists.txt`: a released version is
