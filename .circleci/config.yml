@@ -180,6 +180,7 @@ jobs:
         - MSVC_VERSION: 2022
         - WX_VER: 32
         - DEPLOY_USE_ORB: false
+        - CLOUDSMITH_PKG_EXT: gz
         steps:
         - checkout
         - run:
@@ -199,6 +200,7 @@ jobs:
         - MSVC_VERSION: 2022
         - WX_VER: 33
         - DEPLOY_USE_ORB: false
+        - CLOUDSMITH_PKG_EXT: gz
         steps:
         - checkout
         - run:
