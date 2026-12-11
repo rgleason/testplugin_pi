@@ -3,15 +3,32 @@ version: 2.1
 
 parameters:
     run_workflow_deploy:
+        # false: build, stage and check everything, but upload nothing
         type: boolean
         default: true
+    catalogue_fork:
+        # fork of OpenCPN/plugins the catalogue PR branch is pushed to
+        type: string
+        default: rgleason/plugins
+    catalogue_base:
+        # OpenCPN/plugins branch the catalogue PR targets
+        type: string
+        default: master
 
+# Branch pushes: alpha (non-master) and beta (master) builds, uploaded automatically
+# once every platform has built and passed the publication checks.
 std-filters: &std-filters
     filters:
         branches:
             ignore:
             - devel
             - tmp
+# Tag pushes: releases (prod when the tag is on master). They stop for approval
+# before anything is uploaded, then open the OpenCPN/plugins catalogue PR.
+release-filters: &release-filters
+    filters:
+        branches:
+            ignore: /.*/
         tags:
             only: /.*/
 
@@ -55,6 +72,104 @@ workflows:
               <<: *std-filters
           - build-macos-universal:
               <<: *std-filters
+          - publication-stage:
+              requires:
+                - build-android-arm64
+                - build-flatpak-aarch64-2408
+                - build-flatpak-x86-2408
+                - build-flatpak-aarch64-2508
+                - build-flatpak-x86-2508
+                - build-flatpak-aarch64-2608
+                - build-flatpak-x86-2608
+                - build-msvc-wx32-2022
+                - build-msvc-wx33-win64
+                - build-debian-arm64-13-trixie
+                - build-debian-x86_64-13-trixie
+                - build-debian-arm64-12-bookworm
+                - build-debian-x86_64-12-bookworm
+                - build-debian-arm64-14-forky
+                - build-debian-x86_64-14-forky
+                - build-macos-universal
+              <<: *std-filters
+          - publication-upload:
+              requires: [publication-stage]
+              <<: *std-filters
+
+    release:
+        jobs:
+## ----------------------
+## OpenCPN 5.8 Plugins  (Also work in 5.10)
+## ----------------------
+          - build-android-arm64:
+              <<: *release-filters
+          - build-flatpak-aarch64-2408:
+              <<: *release-filters
+          - build-flatpak-x86-2408:
+              <<: *release-filters
+          - build-flatpak-aarch64-2508:
+              <<: *release-filters
+          - build-flatpak-x86-2508:
+              <<: *release-filters
+## Flatpak 26.08 runtime for OpenCPN 5.16
+          - build-flatpak-aarch64-2608:
+              <<: *release-filters
+          - build-flatpak-x86-2608:
+              <<: *release-filters
+          - build-msvc-wx32-2022:
+              <<: *release-filters
+          - build-msvc-wx33-win64:
+              <<: *release-filters
+          - build-debian-arm64-13-trixie:
+              <<: *release-filters
+          - build-debian-x86_64-13-trixie:
+              <<: *release-filters
+          - build-debian-arm64-12-bookworm:
+              <<: *release-filters
+          - build-debian-x86_64-12-bookworm:
+              <<: *release-filters
+## Debian 14 forky (testing)
+          - build-debian-arm64-14-forky:
+              <<: *release-filters
+          - build-debian-x86_64-14-forky:
+              <<: *release-filters
+          - build-macos-universal:
+              <<: *release-filters
+          - publication-stage:
+              requires:
+                - build-android-arm64
+                - build-flatpak-aarch64-2408
+                - build-flatpak-x86-2408
+                - build-flatpak-aarch64-2508
+                - build-flatpak-x86-2508
+                - build-flatpak-aarch64-2608
+                - build-flatpak-x86-2608
+                - build-msvc-wx32-2022
+                - build-msvc-wx33-win64
+                - build-debian-arm64-13-trixie
+                - build-debian-x86_64-13-trixie
+                - build-debian-arm64-12-bookworm
+                - build-debian-x86_64-12-bookworm
+                - build-debian-arm64-14-forky
+                - build-debian-x86_64-14-forky
+                - build-macos-universal
+              <<: *release-filters
+          - catalogue-precheck:
+              requires: [publication-stage]
+              <<: *release-filters
+          - hold-for-release-approval:
+              type: approval
+              requires: [publication-stage, catalogue-precheck]
+              <<: *release-filters
+          - publication-upload:
+              requires: [hold-for-release-approval]
+              <<: *release-filters
+          - catalogue-dry-run:
+              requires: [publication-upload]
+              <<: *release-filters
+          - catalogue-pr:
+              context: opencpn-plugins-catalogue
+              requires: [catalogue-dry-run]
+              <<: *release-filters
 
 orbs:
     cloudsmith: cloudsmith/cloudsmith@3.0.0
@@ -63,6 +178,11 @@ orbs:
 
 commands:
     deploy-code:
+        # Staged publication (ci/PUBLISHING.md): prepares this platform's XML and
+        # tarball exactly as the upload used to, but keeps them for the
+        # publication-stage job instead of uploading. Nothing is uploaded until every
+        # platform has built and the whole set has passed its checks.
+        # The parameters are kept so existing jobs need no change; they are unused.
         parameters:
             install_python:
                 type: boolean
@@ -71,21 +191,21 @@ commands:
                 type: boolean
                 default: true
         steps:
-            - when:
-                condition: <<pipeline.parameters.run_workflow_deploy>>
-                steps:
-                - when:
-                    condition: <<parameters.install_python>>
-                    steps:
-                    - run: sudo apt install -y python3-pip
-                    - run: python3 -m pip install cloudsmith-cli
-                - when:
-                    condition: <<parameters.deploy_use_orb>>
-                    steps:
-                    - cloudsmith/ensure-api-key
-                    - cloudsmith/install-cli
-                - get-users-and-collaborators
-                - run: bash ci/cloudsmith-upload.sh
+            - run:
+                name: Stage package for publication
+                command: |
+                  PUBLISH_STAGE_DIR="$(pwd)/publish" PIPELINE_NUMBER=<< pipeline.number >> bash ci/cloudsmith-upload.sh
+            - persist_to_workspace:
+                root: .
+                paths: [publish]
+    publication-setup:
+        steps:
+            - checkout
+            - attach_workspace:
+                at: ~/ws
+            - run:
+                name: Install xmllint
+                command: sudo apt-get update -qq && sudo apt-get install -y -qq libxml2-utils
     get-collaborators:
       steps:
         - jq/install
@@ -121,6 +241,95 @@ commands:
 # provide the wxWidgets QT information.
 
 jobs:
+## ---------------------
+## Publication (ci/PUBLISHING.md)
+## ---------------------
+    publication-stage:
+        docker:
+        - image: cimg/python:3.12
+        steps:
+        - publication-setup
+        - run:
+            name: Check every platform together and stage them
+            command: python3 ci/publish_stage.py ~/ws/publish ~/ws/staged
+        - persist_to_workspace:
+            root: ~/ws
+            paths: [staged]
+        - store_artifacts:
+            path: ~/ws/staged
+            destination: staged
+    publication-upload:
+        docker:
+        - image: cimg/python:3.12
+        steps:
+        - publication-setup
+        - run:
+            name: Install cloudsmith-cli
+            command: python3 -m pip install -q cloudsmith-cli
+        - when:
+            condition: << pipeline.parameters.run_workflow_deploy >>
+            steps:
+            - run:
+                name: Upload to Cloudsmith, all or nothing
+                command: python3 ci/publish_upload.py ~/ws/staged
+        - unless:
+            condition: << pipeline.parameters.run_workflow_deploy >>
+            steps:
+            - run:
+                name: Check only (run_workflow_deploy is false)
+                command: python3 ci/publish_upload.py ~/ws/staged --dry-run
+        - store_artifacts:
+            path: ~/ws/staged/published.json
+        - store_artifacts:
+            path: ~/ws/staged/rollback.json
+    catalogue-precheck:
+        docker:
+        - image: cimg/python:3.12
+        steps:
+        - publication-setup
+        - run:
+            name: Catalogue precheck against OpenCPN/plugins (before upload)
+            command: |
+              python3 ci/publish_catalogue.py prepare ~/ws/staged ~/catalogue-precheck \
+                --precheck --base << pipeline.parameters.catalogue_base >>
+        - store_artifacts:
+            path: ~/catalogue-precheck/SUMMARY.txt
+            destination: catalogue-precheck/SUMMARY.txt
+        - store_artifacts:
+            path: ~/catalogue-precheck/catalogue.diff
+            destination: catalogue-precheck/catalogue.diff
+    catalogue-dry-run:
+        docker:
+        - image: cimg/python:3.12
+        steps:
+        - publication-setup
+        - run:
+            name: Catalogue dry run (URLs must now be live)
+            command: |
+              python3 ci/publish_catalogue.py prepare ~/ws/staged ~/ws/catalogue-dry-run \
+                --base << pipeline.parameters.catalogue_base >>
+              rm -rf ~/ws/catalogue-dry-run/upstream
+        - persist_to_workspace:
+            root: ~/ws
+            paths: [catalogue-dry-run]
+        - store_artifacts:
+            path: ~/ws/catalogue-dry-run
+            destination: catalogue-dry-run
+    catalogue-pr:
+        docker:
+        - image: cimg/python:3.12
+        steps:
+        - publication-setup
+        - run:
+            name: Push to the fork and open the OpenCPN/plugins PR
+            command: |
+              python3 ci/publish_catalogue.py push ~/ws/staged ~/catalogue-pr \
+                --expect ~/ws/catalogue-dry-run \
+                --fork << pipeline.parameters.catalogue_fork >> --base << pipeline.parameters.catalogue_base >>
+        - store_artifacts:
+            path: ~/catalogue-pr/SUMMARY.txt
+            destination: catalogue-pr/SUMMARY.txt
+
 ## ---------------------
 ## OpenCPN 5.8 Plugins
 ## ---------------------

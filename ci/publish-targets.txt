@@ -1,0 +1,19 @@
+# Build jobs that must each stage one plugin package (ci/PUBLISHING.md).
+# Keep in step with the build jobs in .circleci/config.yml: a missing or extra
+# job refuses the whole publication.
+build-android-arm64
+build-flatpak-aarch64-2408
+build-flatpak-x86-2408
+build-flatpak-aarch64-2508
+build-flatpak-x86-2508
+build-flatpak-aarch64-2608
+build-flatpak-x86-2608
+build-msvc-wx32-2022
+build-msvc-wx33-win64
+build-debian-arm64-13-trixie
+build-debian-x86_64-13-trixie
+build-debian-arm64-12-bookworm
+build-debian-x86_64-12-bookworm
+build-debian-arm64-14-forky
+build-debian-x86_64-14-forky
+build-macos-universal
