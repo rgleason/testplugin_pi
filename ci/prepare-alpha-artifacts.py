@@ -45,11 +45,6 @@ def profile_for(channel):
     return PROFILES[channel]
 
 
-def safe(part):
-    """A target value as used in Cloudsmith names: macOS arch 'arm64;x86_64' -> 'arm64-x86_64'."""
-    return part.replace(";", "-")
-
-
 def inspect_pair(directory, channel="production"):
     profile = profile_for(channel)
     package_name = profile["package"]
@@ -135,7 +130,9 @@ def prepare(artifact_root, output, revision, build_number, channel="production",
     inputs = []
     for matrix_name, archive, root, version, target, metadata_name in pairs:
         cloud_version = f"{version}+{build_number}.{revision[:7]}"
-        base = f"{package_name}-{version}-{'-'.join(safe(part) for part in target)}"
+        # Cloudsmith package name: the template's existing one, the build's XML file
+        # name without .xml (weather_routing_pi builds it from the target fields).
+        base = metadata_name[:-len(".xml")]
         destination = output
         url = f"https://dl.cloudsmith.io/public/{repository}/raw/names/{base}-tarball/versions/{cloud_version}/{archive.name}"
         root.find("tarball-url").text = "\n    " + url + "\n  "

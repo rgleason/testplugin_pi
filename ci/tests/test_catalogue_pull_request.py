@@ -39,7 +39,7 @@ def run(*args, cwd=None):
 
 
 def platform(job):
-    return "-".join(prepare.safe(part) for part in prepare.EXPECTED_TARGETS[job])
+    return "-".join(prepare.EXPECTED_TARGETS[job]).replace(";", "-")
 
 
 def library_for(job):

@@ -98,10 +98,15 @@ class Publication(unittest.TestCase):
                 self.assertTrue(url.endswith("/versions/" + VERSION + "+42.abcdef1/" + archive.name))
                 self.assertEqual(package.extractfile("share/nested/data.png").read(), b"original data bytes")
 
-    def test_upload_names_are_safe_for_a_multi_arch_target(self):
+    def test_cloudsmith_names_are_the_build_xml_file_names(self):
         output = self.matrix()
         manifest = json.loads((output / "publication.json").read_text())
-        self.assertFalse([item["name"] for item in manifest["uploads"] if ";" in item["name"]])
+        names = {item["name"] for item in manifest["uploads"]}
+        expected = set()
+        for job in prepare.TARGETS:
+            stem = f"{PROFILE['package']}-{VERSION}-{job}"
+            expected |= {stem + "-metadata", stem + "-tarball"}
+        self.assertEqual(names, expected)
 
     def test_three_part_version_is_accepted(self):
         directory, _, _ = self.pair(sorted(prepare.TARGETS)[0], version="1.2.3")
