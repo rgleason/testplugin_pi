@@ -12,7 +12,8 @@ parameters:
         default: rgleason/plugins
     catalogue_base:
         # OpenCPN/plugins branch the catalogue PR targets
-        type: string
+        type: enum
+        enum: [master, Beta, Alpha, Experimental]
         default: master
 
 # Pushes to other branches: alpha builds, uploaded automatically once every
@@ -24,8 +25,9 @@ std-filters: &std-filters
             - master
             - devel
             - tmp
-# Push to master: a prod release, as in weather_routing_pi. It stops for approval
-# before anything is uploaded, then opens the OpenCPN/plugins catalogue PR.
+# Push to master: a prod release, the same way as weather_routing_pi (its scripts,
+# adapted; ci/RELEASE-PIPELINE.md). One approval, then Cloudsmith prod and the
+# OpenCPN/plugins catalogue PR. Plugin details: ci/publication.json.
 release-filters: &release-filters
     filters:
         branches:
@@ -104,6 +106,10 @@ workflows:
 
     release:
         jobs:
+          - publication-contracts:
+              <<: *release-filters
+          - publication-preflight:
+              <<: *release-filters
 ## ----------------------
 ## OpenCPN 5.8 Plugins  (Also work in 5.10)
 ## ----------------------
@@ -141,8 +147,10 @@ workflows:
               <<: *release-filters
           - build-macos-universal:
               <<: *release-filters
-          - publication-stage:
+          - stage-publication:
               requires:
+                - publication-contracts
+                - publication-preflight
                 - build-android-arm64
                 - build-flatpak-aarch64-2408
                 - build-flatpak-x86-2408
@@ -160,22 +168,28 @@ workflows:
                 - build-debian-x86_64-14-forky
                 - build-macos-universal
               <<: *release-filters
+          # Early catalogue check, before the approval: a downgrade, an already
+          # catalogued version or a schema problem stops the release here.
           - catalogue-precheck:
-              requires: [publication-stage]
+              requires: [stage-publication]
               <<: *release-filters
-          - hold-for-release-approval:
+          - hold-for-publication-approval:
               type: approval
-              requires: [publication-stage, catalogue-precheck]
+              requires: [stage-publication, catalogue-precheck]
               <<: *release-filters
-          - publication-upload:
-              requires: [hold-for-release-approval]
+          - publish-reviewed:
+              requires: [hold-for-publication-approval]
               <<: *release-filters
-          - catalogue-dry-run:
-              requires: [publication-upload]
+          - catalogue-pr-dry-run:
+              requires: [publish-reviewed]
               <<: *release-filters
-          - catalogue-pr:
+          # The same approval also opens the OpenCPN/plugins PR, once the
+          # Cloudsmith upload and the dry run have both succeeded.
+          - catalogue-pr-push:
+              name: catalogue-pr-auto
+              phase: upstream
               context: opencpn-plugins-pr
-              requires: [catalogue-dry-run]
+              requires: [catalogue-pr-dry-run]
               <<: *release-filters
 
     tagged:
@@ -236,12 +250,9 @@ workflows:
                 - build-debian-x86_64-14-forky
                 - build-macos-universal
               <<: *tag-filters
-          - catalogue-precheck:
-              requires: [publication-stage]
-              <<: *tag-filters
           - hold-for-release-approval:
               type: approval
-              requires: [publication-stage, catalogue-precheck]
+              requires: [publication-stage]
               <<: *tag-filters
           - publication-upload:
               requires: [hold-for-release-approval]
@@ -267,13 +278,38 @@ commands:
                 type: boolean
                 default: true
         steps:
+            - when:
+                condition:
+                    equal: [master, << pipeline.git.branch >>]
+                steps:
+                - retain-artifacts
+            - unless:
+                condition:
+                    equal: [master, << pipeline.git.branch >>]
+                steps:
+                - run:
+                    name: Stage package for publication
+                    command: |
+                      PUBLISH_STAGE_DIR="$(pwd)/publish" PIPELINE_NUMBER=<< pipeline.number >> bash ci/cloudsmith-upload.sh
+                - persist_to_workspace:
+                    root: .
+                    paths: [publish]
+    retain-artifacts:
+        # Master release (weather_routing_pi's retain-artifacts): keep this job's
+        # tarball and XML exactly as built, for stage-publication. Nothing is changed
+        # or uploaded here.
+        steps:
             - run:
-                name: Stage package for publication
+                name: Retain the package for the release
                 command: |
-                  PUBLISH_STAGE_DIR="$(pwd)/publish" PIPELINE_NUMBER=<< pipeline.number >> bash ci/cloudsmith-upload.sh
+                  mkdir -p "artifacts/$CIRCLE_JOB/package"
+                  cp build/*.tar.gz build/*.xml "artifacts/$CIRCLE_JOB/package/"
+                  ls -l "artifacts/$CIRCLE_JOB/package"
+            - store_artifacts:
+                path: artifacts
             - persist_to_workspace:
                 root: .
-                paths: [publish]
+                paths: [artifacts]
     publication-setup:
         steps:
             - checkout
@@ -358,53 +394,133 @@ jobs:
             path: ~/ws/staged/published.json
         - store_artifacts:
             path: ~/ws/staged/rollback.json
+## ---------------------
+## Master release (ci/RELEASE-PIPELINE.md), from weather_routing_pi
+## ---------------------
+    publication-contracts:
+        docker:
+        - image: cimg/python:3.13
+        steps:
+        - checkout
+        - run:
+            name: Verify the release graph and the publication guards
+            command: |
+              sudo apt-get update && sudo apt-get install -y libxml2-utils
+              python3 -m pip install --user PyYAML==6.0.2
+              python3 ci/check-publication-config.py
+              python3 -m unittest discover -s ci/tests -v
+    publication-preflight:
+        docker:
+        - image: cimg/python:3.13
+        steps:
+        - checkout
+        - run:
+            name: Check product and publication destination before staging
+            command: python3 ci/check-publication-request.py --channel production
+    stage-publication:
+        docker:
+        - image: cimg/python:3.13
+        working_directory: ~/project
+        environment:
+            PUBLICATION_CHANNEL: production
+        steps:
+        - checkout
+        - attach_workspace:
+            at: .
+        - run:
+            name: Install offline catalogue schema validator
+            command: sudo apt-get update && sudo apt-get install -y libxml2-utils
+        - run:
+            name: Prepare the exact publication for review
+            command: bash ci/stage-reviewed-artifacts.sh
+        - store_artifacts:
+            path: reviewed-publication
+        - persist_to_workspace:
+            root: .
+            paths: [reviewed-publication]
+    publish-reviewed:
+        docker:
+        - image: cimg/python:3.13
+        working_directory: ~/project
+        steps:
+        - checkout
+        - attach_workspace:
+            at: .
+        - run:
+            name: Install deployment client
+            command: python -m pip install --user cloudsmith-cli
+        - run:
+            name: Publish the reviewed product to its repository
+            command: python3 ci/deploy-reviewed-artifacts.py reviewed-publication --channel production
+        - store_artifacts:
+            path: reviewed-publication
+    # Early catalogue check, before the publication approval: the same phase 1
+    # checks against OpenCPN/plugins as it is now. The tarball URLs aren't live
+    # yet, which only warns. Its output is for review only; the PR job compares
+    # against the post-upload dry run, so a long wait at the hold is harmless.
     catalogue-precheck:
         docker:
-        - image: cimg/python:3.12
+        - image: cimg/python:3.13
+        working_directory: ~/project
         steps:
-        - publication-setup
+        - checkout
+        - attach_workspace:
+            at: .
         - run:
-            name: Catalogue precheck against OpenCPN/plugins (before upload)
+            name: Install catalogue schema validator
+            command: sudo apt-get update && sudo apt-get install -y libxml2-utils
+        - run:
+            name: Check the OpenCPN/plugins branch before approval (nothing pushed)
             command: |
-              python3 ci/publish_catalogue.py prepare ~/ws/staged ~/catalogue-precheck \
-                --precheck --base << pipeline.parameters.catalogue_base >>
+              python3 ci/catalogue-pull-request.py prepare reviewed-publication catalogue-precheck \
+                --base "<< pipeline.parameters.catalogue_base >>" --url-wait 0
         - store_artifacts:
-            path: ~/catalogue-precheck/SUMMARY.txt
-            destination: catalogue-precheck/SUMMARY.txt
-        - store_artifacts:
-            path: ~/catalogue-precheck/catalogue.diff
-            destination: catalogue-precheck/catalogue.diff
-    catalogue-dry-run:
+            path: catalogue-precheck
+    # Phase 1: simulate the OpenCPN/plugins PR from the exact files just
+    # published. No secrets; nothing is pushed.
+    catalogue-pr-dry-run:
         docker:
-        - image: cimg/python:3.12
+        - image: cimg/python:3.13
+        working_directory: ~/project
         steps:
-        - publication-setup
+        - checkout
+        - attach_workspace:
+            at: .
         - run:
-            name: Catalogue dry run (URLs must now be live)
+            name: Install catalogue schema validator
+            command: sudo apt-get update && sudo apt-get install -y libxml2-utils
+        - run:
+            name: Phase 1 - build and check the OpenCPN/plugins branch (dry run, nothing pushed)
             command: |
-              python3 ci/publish_catalogue.py prepare ~/ws/staged ~/ws/catalogue-dry-run \
-                --base << pipeline.parameters.catalogue_base >>
-              rm -rf ~/ws/catalogue-dry-run/upstream
+              python3 ci/catalogue-pull-request.py prepare reviewed-publication catalogue-pr \
+                --base "<< pipeline.parameters.catalogue_base >>"
+        - store_artifacts:
+            path: catalogue-pr
         - persist_to_workspace:
-            root: ~/ws
-            paths: [catalogue-dry-run]
-        - store_artifacts:
-            path: ~/ws/catalogue-dry-run
-            destination: catalogue-dry-run
-    catalogue-pr:
+            root: .
+            paths: [catalogue-pr]
+    # Phase 3 (after the approval): push exactly the reviewed branch and open the PR.
+    catalogue-pr-push:
+        parameters:
+            phase: {type: enum, enum: [upstream]}
         docker:
-        - image: cimg/python:3.12
+        - image: cimg/python:3.13
+        working_directory: ~/project
         steps:
-        - publication-setup
+        - checkout
+        - attach_workspace:
+            at: .
         - run:
-            name: Push to the fork and open the OpenCPN/plugins PR
+            name: Install catalogue schema validator
+            command: sudo apt-get update && sudo apt-get install -y libxml2-utils
+        - run:
+            name: Phase << parameters.phase >> - push branch to << pipeline.parameters.catalogue_fork >> and open PR
             command: |
-              python3 ci/publish_catalogue.py push ~/ws/staged ~/catalogue-pr \
-                --expect ~/ws/catalogue-dry-run \
-                --fork << pipeline.parameters.catalogue_fork >> --base << pipeline.parameters.catalogue_base >>
+              python3 ci/catalogue-pull-request.py push reviewed-publication catalogue-pr \
+                --phase "<< parameters.phase >>" \
+                --fork "<< pipeline.parameters.catalogue_fork >>"
         - store_artifacts:
-            path: ~/catalogue-pr/SUMMARY.txt
-            destination: catalogue-pr/SUMMARY.txt
+            path: catalogue-pr-<< parameters.phase >>
 
 ## ---------------------
 ## OpenCPN 5.8 Plugins

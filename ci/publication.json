@@ -1,0 +1,25 @@
+{
+  "about": "The only plugin-specific settings of the master release pipeline (ci/RELEASE-PIPELINE.md). targets: one entry per CircleCI build job in the release workflow, with the target, target-version and target-arch its XML must have.",
+  "package": "testplugin_pi",
+  "name": "Testplugin",
+  "repository": "opencpn/testplugin-prod",
+  "source": "https://github.com/rgleason/testplugin_pi",
+  "targets": {
+    "build-android-arm64":             ["android-arm64",   "16",         "arm64"],
+    "build-flatpak-aarch64-2408":      ["flatpak-aarch64", "24.08",      "aarch64"],
+    "build-flatpak-x86-2408":          ["flatpak-x86_64",  "24.08",      "x86_64"],
+    "build-flatpak-aarch64-2508":      ["flatpak-aarch64", "25.08",      "aarch64"],
+    "build-flatpak-x86-2508":          ["flatpak-x86_64",  "25.08",      "x86_64"],
+    "build-flatpak-aarch64-2608":      ["flatpak-aarch64", "26.08",      "aarch64"],
+    "build-flatpak-x86-2608":          ["flatpak-x86_64",  "26.08",      "x86_64"],
+    "build-msvc-wx32-2022":            ["msvc-wx32",       "10.0.20348", "x86"],
+    "build-msvc-wx33-win64":           ["msvc-64",         "10.0.20348", "x86_64"],
+    "build-debian-arm64-13-trixie":    ["debian-arm64",    "13",         "arm64"],
+    "build-debian-x86_64-13-trixie":   ["debian-x86_64",   "13",         "x86_64"],
+    "build-debian-arm64-12-bookworm":  ["debian-arm64",    "12",         "arm64"],
+    "build-debian-x86_64-12-bookworm": ["debian-x86_64",   "12",         "x86_64"],
+    "build-debian-arm64-14-forky":     ["debian-arm64",    "14",         "arm64"],
+    "build-debian-x86_64-14-forky":    ["debian-x86_64",   "14",         "x86_64"],
+    "build-macos-universal":           ["darwin-wx32",     "14.3.1",     "arm64;x86_64"]
+  }
+}
