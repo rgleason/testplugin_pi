@@ -285,6 +285,10 @@ commands:
                 - persist_to_workspace:
                     root: .
                     paths: [publish]
+                # Downloadable from this job's Artifacts tab, also in the
+                # "selected" workflow, which uploads nothing.
+                - store_artifacts:
+                    path: publish
     retain-artifacts:
         # Master release (weather_routing_pi's retain-artifacts): keep this job's
         # tarball and XML exactly as built, for stage-publication. Nothing is changed

@@ -57,6 +57,8 @@ def check(path, settings_path):
     defaults = {name: value["default"] for name, value in config["parameters"].items()}
     assert defaults["catalogue_fork"].lower() != "opencpn/plugins"
     assert defaults["catalogue_base"] == "master"
+    # A default for "only" would replace every normal workflow, the release too.
+    assert defaults["only"] == "", 'the "only" parameter must default to "" (set it when triggering)'
 
     jobs = workflow_jobs(config["workflows"]["release"])
     # Every job of the master release runs on master only.
