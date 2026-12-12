@@ -1,7 +1,7 @@
 """Release regression tests for identities, destinations and the Cloudsmith upload.
 
-From weather_routing_pi's ci/tests/test_publication.py. The platforms, package
-and repository come from ci/publication.json; the weather_routing_pi-only tests
+From weather_routing_pi's ci/tests/test_publication.py. The package and repository
+come from ci/publication.json, the build jobs from fixtures; the weather_routing_pi-only tests
 (Windows wx ABI, xweather-alpha, recovery of earlier workflows) are not included.
 """
 from contextlib import redirect_stdout
@@ -29,12 +29,20 @@ embed = module("release_embed", "embed-package-metadata.py")
 deploy = module("release_upload", "deploy-reviewed-artifacts.py")
 request = module("release_request", "check-publication-request.py")
 
+# Fixture build jobs and the platform each one builds. The tests use their own set,
+# independent of .circleci/config.yml, which is the plugin's only list of build jobs.
+TARGETS = {
+    "build-debian-x86_64-trixie": ("debian-x86_64", "13", "x86_64"),
+    "build-flatpak-aarch64-24.08": ("flatpak-aarch64", "24.08", "aarch64"),
+    "build-msvc-wx32-2022": ("msvc-wx32", "10.0.20348", "x86"),
+    "build-macos-universal": ("darwin-wx32", "14.3.1", "arm64;x86_64"),
+}
 PROFILE = prepare.profile_for("production")
 VERSION = "1.0.30.1"
 
 
 def library_for(job):
-    target = prepare.EXPECTED_TARGETS[job][0]
+    target = TARGETS[job][0]
     if target.startswith("msvc"):
         return PROFILE["package"] + ".dll"
     return "lib" + PROFILE["package"] + (".dylib" if target.startswith("darwin") else ".so")
@@ -63,7 +71,7 @@ class Publication(unittest.TestCase):
                 output.addfile(item, io.BytesIO(data))
         metadata = directory / (xml_name or archive.name[:-7] + ".xml")
         root = ET.Element("plugin", version="1")
-        target = prepare.EXPECTED_TARGETS[job]
+        target = TARGETS[job]
         fields = {"name": PROFILE["name"], "version": version, "api-version": "1.18",
                   "summary": "summary", "source": PROFILE["source"],
                   "target": target[0], "target-version": target[1], "target-arch": target[2],
@@ -77,18 +85,18 @@ class Publication(unittest.TestCase):
         return directory, archive, metadata
 
     def matrix(self):
-        for job in prepare.TARGETS:
+        for job in TARGETS:
             self.pair(job)
         output = self.root / "publication"
-        prepare.prepare(self.root / "artifacts", output, "abcdef1" * 5 + "abcde", "42", "production")
+        prepare.prepare(self.root / "artifacts", output, "abcdef1" * 5 + "abcde", "42", "production", jobs=TARGETS)
         return output
 
     def test_production_resolves_every_url_to_the_prod_repository_and_preserves_payload(self):
         output = self.matrix()
         manifest = json.loads((output / "publication.json").read_text())
         self.assertEqual(manifest["repository"], PROFILE["repository"])
-        self.assertEqual(len(manifest["inputs"]), len(prepare.TARGETS))
-        self.assertEqual(len(manifest["uploads"]), 2 * len(prepare.TARGETS))
+        self.assertEqual(len(manifest["inputs"]), len(TARGETS))
+        self.assertEqual(len(manifest["uploads"]), 2 * len(TARGETS))
         for archive in output.glob("*.tar.gz"):
             with tarfile.open(archive) as package:
                 metadata = ET.fromstring(package.extractfile("metadata.xml").read())
@@ -103,39 +111,51 @@ class Publication(unittest.TestCase):
         manifest = json.loads((output / "publication.json").read_text())
         names = {item["name"] for item in manifest["uploads"]}
         expected = set()
-        for job in prepare.TARGETS:
+        for job in TARGETS:
             stem = f"{PROFILE['package']}-{VERSION}-{job}"
             expected |= {stem + "-metadata", stem + "-tarball"}
         self.assertEqual(names, expected)
 
     def test_three_part_version_is_accepted(self):
-        directory, _, _ = self.pair(sorted(prepare.TARGETS)[0], version="1.2.3")
+        directory, _, _ = self.pair(sorted(TARGETS)[0], version="1.2.3")
         self.assertEqual(prepare.inspect_pair(directory, "production")[2], "1.2.3")
 
     def test_other_plugin_cannot_be_staged(self):
-        directory, _, _ = self.pair(sorted(prepare.TARGETS)[0], package="other_pi")
+        directory, _, _ = self.pair(sorted(TARGETS)[0], package="other_pi")
         with self.assertRaisesRegex(ValueError, "Wrong archive identity"):
             prepare.inspect_pair(directory, "production")
 
-    def test_wrong_target_for_the_job_is_rejected(self):
-        jobs = sorted(prepare.TARGETS)
-        directory, _, metadata = self.pair(jobs[0])
+    def test_two_jobs_publishing_the_same_platform_are_rejected(self):
+        jobs = sorted(TARGETS)
+        for job in jobs:
+            self.pair(job)
+        metadata = next((self.root / "artifacts" / jobs[1] / "package").glob("*.xml"))
         root = ET.parse(metadata).getroot()
-        other = next(t for t in prepare.EXPECTED_TARGETS.values() if t != prepare.EXPECTED_TARGETS[jobs[0]])
-        root.find("target").text, root.find("target-version").text, root.find("target-arch").text = other
+        for field, value in zip(("target", "target-version", "target-arch"), TARGETS[jobs[0]]):
+            root.find(field).text = value
         ET.ElementTree(root).write(metadata)
-        with self.assertRaisesRegex(ValueError, "Unexpected target"):
-            prepare.inspect_pair(directory, "production")
+        with self.assertRaisesRegex(ValueError, "two build jobs publish the same target"):
+            prepare.prepare(self.root / "artifacts", self.root / "publication", "abcdef1", "42", "production",
+                            jobs=TARGETS)
+
+    def test_build_jobs_come_from_the_circleci_config(self):
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest("PyYAML not installed")
+        jobs = prepare.release_build_jobs()
+        self.assertTrue(jobs)
+        self.assertTrue(all(job.startswith("build-") for job in jobs))
 
     def test_xml_named_differently_from_its_tarball_is_paired(self):
         # Flatpak builds: testplugin_pi-<v>-aarch64_flatpak-24.08.tar.gz with
         # testplugin_pi-<v>-flatpak-aarch64-24.08-flatpak.xml
-        job = sorted(prepare.TARGETS)[0]
+        job = sorted(TARGETS)[0]
         directory, archive, metadata = self.pair(job, xml_name=f"{PROFILE['package']}-{VERSION}-other-name.xml")
         self.assertEqual(prepare.inspect_pair(directory, "production")[0], archive)
 
     def test_embedded_identity_must_match_external_metadata(self):
-        directory, archive, metadata = self.pair(sorted(prepare.TARGETS)[0], embedded=True)
+        directory, archive, metadata = self.pair(sorted(TARGETS)[0], embedded=True)
         root = ET.parse(metadata).getroot()
         root.find("source").text = "https://github.com/someone-else/plugin"
         ET.ElementTree(root).write(metadata)
@@ -148,10 +168,11 @@ class Publication(unittest.TestCase):
             prepare.inspect_pair(directory, "production")
 
     def test_incomplete_matrix_is_rejected(self):
-        for job in sorted(prepare.TARGETS)[1:]:
+        for job in sorted(TARGETS)[1:]:
             self.pair(job)
         with self.assertRaisesRegex(ValueError, "Incomplete/unexpected matrix"):
-            prepare.prepare(self.root / "artifacts", self.root / "publication", "abcdef1", "42", "production")
+            prepare.prepare(self.root / "artifacts", self.root / "publication", "abcdef1", "42", "production",
+                            jobs=TARGETS)
         self.assertFalse((self.root / "publication").exists())
 
     def test_unknown_channel_fails_before_invoking_cloudsmith(self):
@@ -197,7 +218,7 @@ class Publication(unittest.TestCase):
 
     def test_upload_commands_use_only_the_production_repository(self):
         output = self.matrix()
-        files = 2 * len(prepare.TARGETS)
+        files = 2 * len(TARGETS)
         fake, calls = self.cloudsmith_fake()
         with patch.dict(deploy.os.environ, {"CLOUDSMITH_API_KEY": "test-fixture"}), \
                 patch.object(deploy.subprocess, "run", side_effect=fake):
@@ -223,16 +244,16 @@ class Publication(unittest.TestCase):
 
     def test_failed_upload_rolls_back_every_package_it_created(self):
         output = self.matrix()
-        fake, calls = self.cloudsmith_fake(fail_upload=9)
+        fake, calls = self.cloudsmith_fake(fail_upload=5)
         with patch.dict(deploy.os.environ, {"CLOUDSMITH_API_KEY": "test-fixture"}), \
                 patch.object(deploy.subprocess, "run", side_effect=fake):
-            with self.assertRaisesRegex(RuntimeError, "rolled back all 9 packages"):
+            with self.assertRaisesRegex(RuntimeError, "rolled back all 5 packages"):
                 deploy.upload(output, "production")
         deletes = [call[2] for call in calls if call[1] == "delete"]
-        self.assertEqual(len(deletes), 9)
+        self.assertEqual(len(deletes), 5)
         self.assertTrue(all(target.startswith(PROFILE["repository"] + "/") for target in deletes))
         self.assertFalse((output / "published.json").exists())
-        self.assertEqual(len(json.loads((output / "rollback.json").read_text())["deleted"]), 9)
+        self.assertEqual(len(json.loads((output / "rollback.json").read_text())["deleted"]), 5)
 
     def test_failed_rollback_names_packages_to_delete_by_hand(self):
         output = self.matrix()

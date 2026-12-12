@@ -1,7 +1,7 @@
 """Offline tests for the OpenCPN/plugins catalogue pull request phases.
 
 From weather_routing_pi's ci/tests/test_catalogue_pull_request.py, without its
-fork-test phase. Platforms and identity come from ci/publication.json.
+fork-test phase. Identity comes from ci/publication.json; the build jobs are fixtures.
 """
 from contextlib import redirect_stdout
 import importlib.util
@@ -30,6 +30,14 @@ catalogue = module("catalogue_pr", "catalogue-pull-request.py")
 SCHEMA = Path(__file__).parents[1] / "catalogue" / "ocpn-plugin.xsd"
 GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@invalid", "-c", "init.defaultBranch=master",
        "-c", "core.autocrlf=false"]
+# Fixture build jobs and the platform each one builds. The tests use their own set,
+# independent of .circleci/config.yml, which is the plugin's only list of build jobs.
+TARGETS = {
+    "build-debian-x86_64-trixie": ("debian-x86_64", "13", "x86_64"),
+    "build-flatpak-aarch64-24.08": ("flatpak-aarch64", "24.08", "aarch64"),
+    "build-msvc-wx32-2022": ("msvc-wx32", "10.0.20348", "x86"),
+    "build-macos-universal": ("darwin-wx32", "14.3.1", "arm64;x86_64"),
+}
 PROFILE = prepare.profile_for("production")
 PACKAGE = PROFILE["package"]
 
@@ -39,18 +47,18 @@ def run(*args, cwd=None):
 
 
 def platform(job):
-    return "-".join(prepare.EXPECTED_TARGETS[job]).replace(";", "-")
+    return "-".join(TARGETS[job]).replace(";", "-")
 
 
 def library_for(job):
-    target = prepare.EXPECTED_TARGETS[job][0]
+    target = TARGETS[job][0]
     if target.startswith("msvc"):
         return PACKAGE + ".dll"
     return "lib" + PACKAGE + (".dylib" if target.startswith("darwin") else ".so")
 
 
 def catalogue_xml(version, job, name=None):
-    target = prepare.EXPECTED_TARGETS[job]
+    target = TARGETS[job]
     return (f"<?xml version='1.0' encoding='utf-8'?>\n<plugin version=\"1\">\n"
             f"  <name> {name or PROFILE['name']} </name>\n  <version> {version} </version>\n  <release> 0 </release>\n"
             f"  <summary>x</summary>\n  <api-version> 1.18 </api-version>\n"
@@ -97,10 +105,10 @@ class CataloguePullRequest(unittest.TestCase):
         (self.upstream / "tools").mkdir()
         shutil.copy(SCHEMA, self.upstream / "ocpn-plugin.xsd")
         self.url_tool(0)
-        for job in prepare.TARGETS:
+        for job in TARGETS:
             name = f"{PACKAGE}-{self.OLD}-{PACKAGE}-{self.OLD}-{platform(job)}-metadata.xml"
             (self.upstream / "metadata" / name).write_text(catalogue_xml(self.OLD, job), newline="\n")
-        some_job = sorted(prepare.TARGETS)[0]
+        some_job = sorted(TARGETS)[0]
         (self.upstream / "metadata" / "other_pi-1.0.0-debian.xml").write_text(
             catalogue_xml("1.0.0", some_job, "Other"), newline="\n")
         run("init", "-q", str(self.upstream))
@@ -113,7 +121,7 @@ class CataloguePullRequest(unittest.TestCase):
 
     def publication(self, version="1.0.36.6", build="4242"):
         artifacts = self.root / f"artifacts-{version}-{build}"
-        for job in prepare.TARGETS:
+        for job in TARGETS:
             directory = artifacts / job / "package"
             directory.mkdir(parents=True)
             archive = directory / f"{PACKAGE}-{version}-{job}.tar.gz"
@@ -122,7 +130,7 @@ class CataloguePullRequest(unittest.TestCase):
                 item.size = 7
                 output.addfile(item, io.BytesIO(b"library"))
             root = ET.Element("plugin", version="1")
-            target = prepare.EXPECTED_TARGETS[job]
+            target = TARGETS[job]
             fields = {"name": PROFILE["name"], "version": version, "release": "0",
                       "summary": "summary", "api-version": "1.18", "open-source": "yes",
                       "author": "a", "source": PROFILE["source"], "description": "d",
@@ -132,7 +140,7 @@ class CataloguePullRequest(unittest.TestCase):
                 ET.SubElement(root, key).text = value
             ET.ElementTree(root).write(archive.with_name(archive.name[:-7] + ".xml"))
         output = self.root / f"publication-{version}-{build}"
-        prepare.prepare(artifacts, output, "abcdef1" * 5 + "abcde", build, "production")
+        prepare.prepare(artifacts, output, "abcdef1" * 5 + "abcde", build, "production", jobs=TARGETS)
         return output
 
     def dry_run(self, publication, name="dry-run", **options):
@@ -144,13 +152,13 @@ class CataloguePullRequest(unittest.TestCase):
     def test_dry_run_replaces_only_same_plugin_targets_and_pushes_nothing(self):
         output, report = self.dry_run(self.publication())
         self.assertEqual(report["branch"], f"{PACKAGE}-1.0.36.6-build4242")
-        self.assertEqual(len(report["added"]), len(prepare.TARGETS))
-        self.assertEqual(len(report["removed"]), len(prepare.TARGETS))
+        self.assertEqual(len(report["added"]), len(TARGETS))
+        self.assertEqual(len(report["removed"]), len(TARGETS))
         self.assertTrue(all(item["version"] == self.OLD for item in report["removed"]))
         self.assertTrue(all(line.startswith((f"A\tmetadata/{PACKAGE}-1.0.36.6-{PACKAGE}-1.0.36.6-",
                                              f"D\tmetadata/{PACKAGE}-{self.OLD}-"))
                             for line in report["changes"]))
-        self.assertEqual(len(list((output / "metadata").glob("*.xml"))), len(prepare.TARGETS))
+        self.assertEqual(len(list((output / "metadata").glob("*.xml"))), len(TARGETS))
         for name in ("catalogue.patch", "catalogue.diff", "pull-request.md", "SUMMARY.txt"):
             self.assertTrue((output / name).is_file(), name)
         self.assertEqual(report["phase"], "dry-run")
@@ -164,7 +172,7 @@ class CataloguePullRequest(unittest.TestCase):
             path.unlink()
         run("commit", "-qam", "no entries of this plugin yet", cwd=self.upstream)
         _, report = self.dry_run(self.publication())
-        self.assertEqual(len(report["added"]), len(prepare.TARGETS))
+        self.assertEqual(len(report["added"]), len(TARGETS))
         self.assertEqual(report["removed"], [])
 
     def test_metadata_changed_after_review_is_refused(self):

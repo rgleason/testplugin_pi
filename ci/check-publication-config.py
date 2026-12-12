@@ -2,13 +2,15 @@
 """Check release graph invariants after parsing YAML aliases.
 
 From weather_routing_pi's ci/check-publication-config.py, for this template's
-master release workflow ("release"). The build jobs it expects are the targets
-in ci/publication.json.
+master release workflow ("release"). The build jobs come from .circleci/config.yml
+itself (ci/circleci_jobs.py: every job with a deploy-code step); there is no
+other list of them.
 """
-import json
 from pathlib import Path
-import re
-import yaml
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from circleci_jobs import build_jobs, load, workflow_jobs  # noqa: E402
 
 CONTEXT = "opencpn-plugins-pr"
 MASTER_ONLY = {"branches": {"only": "master"}}
@@ -17,43 +19,8 @@ RELEASE_TAIL = ("publication-contracts", "publication-preflight", "stage-publica
                 "catalogue-pr-dry-run", "catalogue-pr-auto")
 
 
-def matrix_instances(job, options):
-    """Expand a CircleCI matrix entry into (name, options) per combination."""
-    matrix = options.pop("matrix", None)
-    if not matrix:
-        yield options.get("name", job), options
-        return
-    assert not matrix.get("exclude"), f"{job}: matrix exclude is not supported here"
-    combos = [{}]
-    for param, values in matrix["parameters"].items():
-        combos = [dict(combo, **{param: str(value)}) for combo in combos for value in values]
-    for combo in combos:
-        name = options.get("name", "-".join([job, *combo.values()]))
-        for param, value in combo.items():
-            name = re.sub(r"<<\s*matrix\." + re.escape(param) + r"\s*>>", value, name)
-        yield name, dict(options, name=name, **combo)
-
-
-def workflow_jobs(workflow):
-    jobs, groups = {}, {}
-    for entry in workflow["jobs"]:
-        job, options = (entry, {}) if isinstance(entry, str) else next(iter(entry.items()))
-        for name, instance in matrix_instances(job, dict(options or {}, job=job)):
-            assert name not in jobs, f"duplicate job {name}"
-            jobs[name] = instance
-            groups.setdefault(job, []).append(name)
-    # As in CircleCI, requiring a matrix job by its job name requires every instance.
-    for options in jobs.values():
-        if "requires" in options:
-            options["requires"] = [name for required in options["requires"]
-                                   for name in (groups.get(required, [required])
-                                                if required not in jobs else [required])]
-    return jobs
-
-
-def check(path, settings_path):
-    config = yaml.safe_load(path.read_text())
-    settings = json.loads(settings_path.read_text())
+def check(path):
+    config = load(path)
     defaults = {name: value["default"] for name, value in config["parameters"].items()}
     assert defaults["catalogue_fork"].lower() != "opencpn/plugins"
     assert defaults["catalogue_base"] == "master"
@@ -64,10 +31,11 @@ def check(path, settings_path):
     # Every job of the master release runs on master only.
     for name, options in jobs.items():
         assert options.get("filters") == MASTER_ONLY, f"{name} must run on master only"
-    builds = set(jobs) - set(RELEASE_TAIL)
-    assert builds == set(settings["targets"]), (
-        f"release build jobs differ from ci/publication.json targets: "
-        f"{sorted(builds ^ set(settings['targets']))}")
+    builds = build_jobs("release", config)
+    assert builds, "the release workflow has no build jobs (jobs with a deploy-code step)"
+    # Every release job is a build job or one of the release steps.
+    assert set(jobs) == builds | set(RELEASE_TAIL), (
+        f"unexpected release jobs: {sorted(set(jobs) - builds - set(RELEASE_TAIL))}")
     # Staging waits for every build, the contracts and the preflight.
     assert set(jobs["stage-publication"]["requires"]) == builds | {
         "publication-contracts", "publication-preflight"}
@@ -94,15 +62,15 @@ def check(path, settings_path):
             continue
         for name, options in workflow_jobs(workflow).items():
             assert options.get("context") != CONTEXT, f"{workflow_name}/{name} must not use {CONTEXT}"
-    # The alpha/beta build list (ci/publish-targets.txt) and the alpha and beta
-    # workflows build exactly the same jobs as the release.
-    listed = {line.strip() for line in settings_path.with_name("publish-targets.txt")
-              .read_text().splitlines() if line.strip() and not line.startswith("#")}
-    assert listed == builds, f"ci/publish-targets.txt differs from the release builds: {sorted(listed ^ builds)}"
-    for workflow_name, stage_job in (("build_all", "publication-stage"), ("tagged", "publication-stage")):
+    # The alpha and beta workflows build exactly the same jobs as the release, and
+    # their staging waits for all of them.
+    for workflow_name in ("build_all", "tagged"):
+        other_builds = build_jobs(workflow_name, config)
+        assert other_builds == builds, (
+            f"{workflow_name} builds differ from the release: {sorted(other_builds ^ builds)}")
         other = workflow_jobs(config["workflows"][workflow_name])
-        assert set(other[stage_job]["requires"]) == builds, (
-            f"{workflow_name} builds differ from the release: {sorted(set(other[stage_job]['requires']) ^ builds)}")
+        assert set(other["publication-stage"]["requires"]) == builds, (
+            f"{workflow_name}/publication-stage does not wait for every build")
     # The test workflow ("only" parameter) builds only: no staging, upload or release.
     selected = workflow_jobs(config["workflows"]["selected"])
     assert set(selected) == builds, f"selected builds differ: {sorted(set(selected) ^ builds)}"
@@ -112,9 +80,9 @@ def check(path, settings_path):
     # The precheck must not replace the reviewed dry run the PR push compares to.
     assert not any("persist_to_workspace" in step for step in config["jobs"]["catalogue-precheck"]["steps"]
                    if isinstance(step, dict))
-    print("Release graph, approval, catalogue PR gates and publication.json targets verified")
+    print(f"Release graph, approval and catalogue PR gates verified; "
+          f"{len(builds)} build jobs, the same in every workflow")
 
 
 if __name__ == "__main__":
-    ci = Path(__file__).parent
-    check(Path(".circleci/config.yml"), ci / "publication.json")
+    check(Path(".circleci/config.yml"))

@@ -25,9 +25,10 @@ parameters:
         default: ""
 
 # The build jobs, one entry per kind of build. A matrix runs the same job once per
-# value: to add or drop an OS version, edit its list here, in every workflow below,
-# and in ci/publication.json and ci/publish-targets.txt (publication-contracts
-# checks that they match).
+# value: to add or drop an OS version, edit its list in every workflow below. This
+# file is the only list of build jobs: the publication scripts read it
+# (ci/circleci_jobs.py: every job with a deploy-code step), and
+# publication-contracts checks that every workflow builds the same jobs.
 #
 #   build-android-arm64
 #   build-macos-universal
@@ -311,8 +312,10 @@ commands:
             - attach_workspace:
                 at: ~/ws
             - run:
-                name: Install xmllint
-                command: sudo apt-get update -qq && sudo apt-get install -y -qq libxml2-utils
+                name: Install xmllint and PyYAML
+                command: |
+                  sudo apt-get update -qq && sudo apt-get install -y -qq libxml2-utils
+                  python3 -m pip install -q --user PyYAML==6.0.2
     get-collaborators:
       steps:
         - jq/install
@@ -423,8 +426,10 @@ jobs:
         - attach_workspace:
             at: .
         - run:
-            name: Install offline catalogue schema validator
-            command: sudo apt-get update && sudo apt-get install -y libxml2-utils
+            name: Install offline catalogue schema validator and PyYAML
+            command: |
+              sudo apt-get update && sudo apt-get install -y libxml2-utils
+              python3 -m pip install --user PyYAML==6.0.2
         - run:
             name: Prepare the exact publication for review
             command: bash ci/stage-reviewed-artifacts.sh

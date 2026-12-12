@@ -27,7 +27,7 @@ def upload(directory, channel, dry_run=False):
             channel, profile["repository"], profile["package"]):
         raise ValueError("Staged publication identity/destination differs from selected channel")
     items = manifest["uploads"]
-    if len(items) != 2 * len(publication.TARGETS):
+    if not manifest["inputs"] or len(items) != 2 * len(manifest["inputs"]):
         raise ValueError("Publication does not contain the complete platform matrix")
     if len({item["file"] for item in items}) != len(items):
         raise ValueError("Duplicate upload file")

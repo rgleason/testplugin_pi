@@ -113,8 +113,8 @@ def load_publication(directory):
     package = profile["package"]
     entries = [item for item in manifest["uploads"]
                if item.get("catalogue") and item["name"].endswith("-metadata")]
-    if len(entries) != len(publication.TARGETS):
-        raise ValueError(f"Expected {len(publication.TARGETS)} catalogue XML files, found {len(entries)}")
+    if len(entries) != len(manifest["inputs"]):
+        raise ValueError(f"Expected {len(manifest['inputs'])} catalogue XML files, found {len(entries)}")
     files, versions, cloud_versions = [], set(), set()
     prefix = f"https://dl.cloudsmith.io/public/{profile['repository']}/raw/names/"
     for item in entries:

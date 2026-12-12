@@ -20,7 +20,7 @@ tag push (beta)
 | Job | Script | What it does |
 |---|---|---|
 | each build job, step `deploy-code` | `cloudsmith-upload.sh` (from `cmake/in-files/cloudsmith-upload.sh.in`) with `PUBLISH_STAGE_DIR` set | Prepares the XML and tarball as before (repository, version, tarball URL, `metadata.xml` inside the tarball), then keeps them, with a `job.json`, for the next job. Uploads nothing. |
-| `publication-stage` | `ci/publish_stage.py` | Refuses the whole set if a platform from `ci/publish-targets.txt` is missing or extra; if platforms disagree on plugin, version, repository or commit; if an XML is malformed, misses a field or fails the upstream schema (`ci/ocpn-plugins.xsd`); if a tarball URL is not the Cloudsmith URL for its repository, name, version and file; if the `metadata.xml` inside a tarball differs from the XML; or if two jobs publish the same target. Writes `staged/publication.json` with SHA-256 for every file. |
+| `publication-stage` | `ci/publish_stage.py` | Refuses the whole set if a build job of `.circleci/config.yml` left nothing, or an unknown job left something; if platforms disagree on plugin, version, repository or commit; if an XML is malformed, misses a field or fails the upstream schema (`ci/ocpn-plugins.xsd`); if a tarball URL is not the Cloudsmith URL for its repository, name, version and file; if the `metadata.xml` inside a tarball differs from the XML; or if two jobs publish the same target. Writes `staged/publication.json` with SHA-256 for every file. |
 | `hold-for-release-approval` | | Tag pushes only. You check `staged/publication.json`, then approve. |
 | `publication-upload` | `ci/publish_upload.py` | Re-checks every SHA-256 and the API key. Uploads every file and waits for Cloudsmith to process each one. If one fails, deletes every package this run uploaded (`rollback.json`); otherwise writes `published.json`. With `run_workflow_deploy=false` it only checks. |
 
@@ -44,8 +44,8 @@ replaced one.
 - `ci/ocpn-plugins.xsd` and the `ci/ocpn-plugin.xsd` it includes are pinned copies from OpenCPN/plugins.
 - CircleCI does not give secrets to builds of pull requests from forks: keep "Pass
   secrets to builds from forked pull requests" **off** in the project settings.
-- If a plugin builds a different set of jobs, edit its `ci/publish-targets.txt` to list
-  exactly its build jobs.
+- The build jobs are read from `.circleci/config.yml` (`ci/circleci_jobs.py`); there is
+  no separate list to keep in step.
 
 To build and check without uploading anything, trigger a pipeline with
 `run_workflow_deploy=false`.
@@ -69,9 +69,9 @@ workflow; the others stop at their first step. Nothing is staged, uploaded or re
 The build jobs are in `.circleci/config.yml`, one job per kind of build. Debian and
 Flatpak run once per value of a matrix: to add Debian 15, add its codename to the
 `release` lists of the Debian jobs; to add a Flatpak SDK, add it to the `sdk` lists.
-Change the lists in all four workflows (`build_all`, `release`, `tagged`, `selected`),
-then add the new job names to `ci/publication.json` and `ci/publish-targets.txt`.
-`python ci/check-publication-config.py` names any job that is missing somewhere.
+Change the lists in all four workflows (`build_all`, `release`, `tagged`, `selected`).
+Nothing else lists the build jobs. `python ci/check-publication-config.py` names any job
+that one workflow builds and another doesn't.
 
 ## Running the checks locally
 

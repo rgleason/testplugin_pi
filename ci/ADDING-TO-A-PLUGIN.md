@@ -13,6 +13,7 @@ ci/embed-package-metadata.py        ci/prepare-alpha-artifacts.py
 ci/prepare-publication-artifacts.py ci/stage-reviewed-artifacts.sh
 ci/validate-catalogue-packages.py   ci/publish_stage.py
 ci/publish_upload.py                ci/fetch-xml.sh
+ci/circleci_jobs.py
 ci/ocpn-plugins.xsd                 ci/ocpn-plugin.xsd
 ci/catalogue/ocpn-plugin.xsd        ci/tests/
 ci/RELEASE-PIPELINE.md              ci/PUBLISHING.md
@@ -27,8 +28,7 @@ If the plugin's `cmake/` folder comes from an older template, update it from tes
 | File | What to change |
 | --- | --- |
 | `.circleci/config.yml` | Keep only the build jobs this plugin builds, in all four workflows (`build_all`, `release`, `tagged`, `selected`). Debian and Flatpak are matrices: change the `release` list (e.g. `[bookworm, trixie, forky]`) or the `sdk` list (e.g. `["24.08", "25.08", "26.08"]`). Set the `catalogue_fork` default to `<your-github-user>/plugins`. Leave the `only` default empty. |
-| `ci/publication.json` | `package`, `name` (the XML `<name>`), `repository` (Cloudsmith prod, e.g. `opencpn/<plugin>-prod`), `source` (the plugin's GitHub URL) and one `targets` entry per build job, e.g. `build-debian-x86_64-trixie`. |
-| `ci/publish-targets.txt` | The same build job names, one per line. |
+| `ci/publication.json` | `package`, `name` (the XML `<name>`), `repository` (Cloudsmith prod, e.g. `opencpn/<plugin>-prod`) and `source` (the plugin's GitHub URL). No build jobs: those come from `config.yml` only. |
 | `CMakeLists.txt` | `CLOUDSMITH_USER` and `CLOUDSMITH_BASE_REPOSITORY` (the repository name without `-prod`). |
 
 ## 3. Check locally
@@ -38,7 +38,7 @@ python -m unittest discover -s ci/tests
 python ci/check-publication-config.py
 ```
 
-Both must pass. The second one checks that `config.yml`, `ci/publication.json` and `ci/publish-targets.txt` list the same build jobs in every workflow, and names any job that is missing.
+Both must pass. The second one checks that every workflow in `config.yml` builds the same jobs, and names any job that one workflow builds and another doesn't.
 
 ## 4. Set up CircleCI
 

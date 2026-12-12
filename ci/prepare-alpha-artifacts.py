@@ -3,8 +3,9 @@
 
 From weather_routing_pi's ci/prepare-alpha-artifacts.py (the name is kept so the
 scripts can be compared side by side; it stages the production channel). The
-plugin-specific values are read from ci/publication.json, so this file is the
-same in every plugin.
+plugin's identity is read from ci/publication.json and its build jobs from
+.circleci/config.yml (ci/circleci_jobs.py), so this file is the same in every
+plugin.
 """
 
 import hashlib
@@ -17,9 +18,6 @@ import xml.etree.ElementTree as ET
 from importlib.util import module_from_spec, spec_from_file_location
 
 SETTINGS = json.loads(Path(__file__).with_name("publication.json").read_text(encoding="utf-8"))
-# CircleCI build job -> (target, target-version, target-arch) its XML must have.
-EXPECTED_TARGETS = {job: tuple(target) for job, target in SETTINGS["targets"].items()}
-TARGETS = set(EXPECTED_TARGETS)
 PACKAGE = SETTINGS["package"]
 REPOSITORY = SETTINGS["repository"]
 PROFILES = {
@@ -30,6 +28,14 @@ PROFILES = {
 }
 # Plugin versions: three or four numeric parts (CMakeLists.txt PACKAGE_VERSION).
 VERSION = r"\d+(?:\.\d+){2,3}"
+
+
+def release_build_jobs():
+    """The build jobs of the release workflow, from .circleci/config.yml."""
+    spec = spec_from_file_location("circleci_jobs", Path(__file__).with_name("circleci_jobs.py"))
+    jobs = module_from_spec(spec)
+    spec.loader.exec_module(jobs)
+    return jobs.build_jobs("release")
 
 
 def value(root, field):
@@ -72,12 +78,6 @@ def inspect_pair(directory, channel="production"):
     target = tuple(value(root, key) for key in ("target", "target-version", "target-arch"))
     if any(not re.fullmatch(r"[\w.+;-]+", item) for item in target):
         raise ValueError(f"Invalid target: {target}")
-    matrix_name = directory.parent.name
-    if target != EXPECTED_TARGETS.get(matrix_name):
-        raise ValueError(
-            f"Unexpected target for {matrix_name}: {target}; "
-            f"expected {EXPECTED_TARGETS.get(matrix_name)}"
-        )
     libraries = {f"lib{package_name}.so", f"lib{package_name}.dylib", f"{package_name}.dll"}
     with tarfile.open(archive, "r:gz") as package:
         members = package.getmembers()
@@ -104,7 +104,9 @@ def inspect_pair(directory, channel="production"):
 
 
 def prepare(artifact_root, output, revision, build_number, channel="production",
-            source_repository=None):
+            source_repository=None, jobs=None):
+    """Stage one package per build job. jobs: the build job names, by default the
+    release workflow's build jobs in .circleci/config.yml."""
     profile = profile_for(channel)
     package_name, repository = profile["package"], profile["repository"]
     source_repository = source_repository or profile["source"]
@@ -112,12 +114,17 @@ def prepare(artifact_root, output, revision, build_number, channel="production",
         raise ValueError("Source repository does not match the publication channel")
     if not re.fullmatch(r"[0-9a-f]{7,40}", revision) or not re.fullmatch(r"\d+", build_number):
         raise ValueError("Expected commit SHA and numeric CircleCI build number")
+    jobs = set(jobs if jobs is not None else release_build_jobs())
     directories = {path.parent.name: path for path in artifact_root.glob("*/package")}
-    if set(directories) != TARGETS:
-        raise ValueError(f"Incomplete/unexpected matrix: {sorted(directories)}")
-    pairs = [(name, *inspect_pair(directories[name], channel)) for name in sorted(TARGETS)]
-    if len({pair[3] for pair in pairs}) != 1 or len({pair[4] for pair in pairs}) != len(TARGETS):
-        raise ValueError("Mixed versions or duplicate platform metadata")
+    if set(directories) != jobs:
+        raise ValueError(f"Incomplete/unexpected matrix: missing {sorted(jobs - set(directories))}, "
+                         f"unexpected {sorted(set(directories) - jobs)}")
+    pairs = [(name, *inspect_pair(directories[name], channel)) for name in sorted(jobs)]
+    if len({pair[3] for pair in pairs}) != 1:
+        raise ValueError("Mixed versions")
+    # Each build job must publish its own catalogue platform.
+    if len({pair[4] for pair in pairs}) != len(jobs):
+        raise ValueError("Duplicate platform metadata: two build jobs publish the same target")
     # Every file is staged in one directory: names must not collide.
     staged_names = [pair[1].name for pair in pairs] + [pair[5] for pair in pairs]
     if len(set(staged_names)) != len(staged_names):

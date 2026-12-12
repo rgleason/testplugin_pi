@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Check every platform's prepared XML + tarball together and stage them for upload.
 
-Usage: publish_stage.py <workspace-publish-dir> <staged-dir> [--targets ci/publish-targets.txt]
+Usage: publish_stage.py <workspace-publish-dir> <staged-dir> [--workflow build_all]
                         [--xsd ci/ocpn-plugins.xsd]
 
 Each build job leaves <workspace>/<job>/ with job.json (written by cloudsmith-upload.sh in
 stage mode), the metadata XML, the tarball and, for some targets, an installer package.
 This script refuses the whole release if anything is missing or inconsistent:
 
-  * a build job from publish-targets.txt left nothing (or something unexpected is there)
+  * a build job of the workflow in .circleci/config.yml left nothing (or something unexpected is there)
   * jobs disagree on plugin, plugin version, Cloudsmith repository or commit
   * prod: jobs disagree on the Cloudsmith version (alpha/beta: one per pipeline)
   * an XML is not well formed, misses a catalogue field, or fails the pinned XSD
@@ -116,18 +116,20 @@ def main():
     parser.add_argument("workspace", type=Path)
     parser.add_argument("staged", type=Path)
     here = Path(__file__).resolve().parent
-    parser.add_argument("--targets", type=Path, default=here / "publish-targets.txt")
+    parser.add_argument("--workflow", default="build_all",
+                        help="workflow in .circleci/config.yml whose build jobs must each leave one package")
     parser.add_argument("--xsd", type=Path, default=here / "ocpn-plugins.xsd")
     args = parser.parse_args()
 
-    expected = [l.strip() for l in args.targets.read_text().splitlines()
-                if l.strip() and not l.lstrip().startswith("#")]
+    sys.path.insert(0, str(here))
+    import circleci_jobs
+    expected = sorted(circleci_jobs.build_jobs(args.workflow))
     found = sorted(p.name for p in args.workspace.iterdir() if p.is_dir()) if args.workspace.is_dir() else []
     problems = []
     for name in sorted(set(expected) - set(found)):
         problems.append(f"{name}: build job left nothing to publish")
     for name in sorted(set(found) - set(expected)):
-        problems.append(f"{name}: not listed in {args.targets.name}")
+        problems.append(f"{name}: not a build job of {args.workflow} in .circleci/config.yml")
     if not shutil.which("xmllint"):
         print("note: xmllint not installed, XSD check skipped")
 

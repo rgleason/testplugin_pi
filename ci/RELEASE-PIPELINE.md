@@ -2,7 +2,9 @@
 
 A push to master is a release candidate. It works the same way as weather_routing_pi's
 release, using that plugin's scripts, adapted so they are the same in every plugin. The
-only plugin-specific file is **`ci/publication.json`**.
+only plugin-specific file is **`ci/publication.json`**: the plugin's identity. The build jobs
+are not listed anywhere else: the scripts read them from `.circleci/config.yml`
+(`ci/circleci_jobs.py`; every job with a `deploy-code` step is a build job).
 
 Alpha (other branches) and beta (tags) are unchanged: see [`PUBLISHING.md`](PUBLISHING.md).
 
@@ -18,10 +20,10 @@ push to master → publication-contracts, publication-preflight, all build jobs
 
 | Job | Script | What it does |
 |---|---|---|
-| `publication-contracts` | `check-publication-config.py`, `tests/` | Checks that the release graph still has its approval and safety rules, and that the build jobs match `publication.json`, `publish-targets.txt` and the other workflows. Runs the unit tests. |
+| `publication-contracts` | `check-publication-config.py`, `tests/` | Checks that the release graph still has its approval and safety rules, and that the alpha, beta and test workflows build the same jobs as the release. Runs the unit tests. |
 | `publication-preflight` | `check-publication-request.py` | Refuses a production release that isn't from master of this repository. |
 | build jobs, step `deploy-code` | (none) | On master: keeps the tarball and XML exactly as built (`retain-artifacts`). Uploads nothing. |
-| `stage-publication` | `stage-reviewed-artifacts.sh` → `prepare-publication-artifacts.py`, `prepare-alpha-artifacts.py`, `embed-package-metadata.py`, `validate-catalogue-packages.py`, `deploy-reviewed-artifacts.py --dry-run` | Checks every platform against `publication.json` (plugin name, source, version, target, one plugin library, no test libraries). Writes the Cloudsmith URL and version `<version>+<build>.<commit>` into each XML (Cloudsmith package names are the template's usual ones: the build's XML file name plus `-tarball` or `-metadata`), embeds it in the tarball as `metadata.xml`, validates both against the catalogue schema, and writes `reviewed-publication/publication.json` with a SHA-256 for every file. |
+| `stage-publication` | `stage-reviewed-artifacts.sh` → `prepare-publication-artifacts.py`, `prepare-alpha-artifacts.py`, `embed-package-metadata.py`, `validate-catalogue-packages.py`, `deploy-reviewed-artifacts.py --dry-run` | Checks that every build job in `config.yml` left one package, each for a different platform, and checks each against `publication.json` (plugin name, source, version, one plugin library, no test libraries). Writes the Cloudsmith URL and version `<version>+<build>.<commit>` into each XML (Cloudsmith package names are the template's usual ones: the build's XML file name plus `-tarball` or `-metadata`), embeds it in the tarball as `metadata.xml`, validates both against the catalogue schema, and writes `reviewed-publication/publication.json` with a SHA-256 for every file. |
 | `catalogue-precheck` | `catalogue-pull-request.py prepare --url-wait 0` | Builds the OpenCPN/plugins change against the catalogue as it is now and runs upstream's checks. No token, pushes nothing. The only expected warning: tarball URLs aren't live yet. |
 | `hold-for-publication-approval` | | You review `reviewed-publication/publication.json` and `catalogue-precheck/SUMMARY.txt`, then approve. |
 | `publish-reviewed` | `deploy-reviewed-artifacts.py` | Re-checks every SHA-256. Refuses if any build of this plugin version is already in the prod repository. Runs Cloudsmith's upload check on every file, then uploads with `--no-republish`, waiting for each to sync. If any upload fails, deletes every package this run created (`rollback.json`); otherwise writes `published.json`. |
@@ -89,12 +91,13 @@ ci/prepare-publication-artifacts.py ci/stage-reviewed-artifacts.sh
 ci/validate-catalogue-packages.py   ci/catalogue/ocpn-plugin.xsd
 ci/tests/test_publication.py        ci/tests/test_catalogue_pull_request.py
 ci/tests/test_catalogue_metadata.py ci/fetch-xml.sh
+ci/circleci_jobs.py
 ```
 
 Then edit **`ci/publication.json`**: `package`, `name` (the XML `<name>`), `repository`
-(Cloudsmith prod), `source` (the XML `<source>`), and `targets`: one entry per build job in
-the `release` workflow, with the target, target-version and target-arch its XML has.
-`publication-contracts` refuses the release if the build jobs and `targets` differ.
+(Cloudsmith prod) and `source` (the XML `<source>`). The build jobs are the ones in
+`.circleci/config.yml`; `publication-contracts` refuses the release if the workflows
+don't all build the same jobs.
 
 ## Running the checks locally
 
