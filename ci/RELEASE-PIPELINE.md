@@ -41,6 +41,32 @@ or already in the catalogue from another build.
 3. Approve `hold-for-publication-approval`. The upload, dry run and PR follow. Read
    `catalogue-pr/SUMMARY.txt`; the PR link is in the `catalogue-pr-auto` log.
 
+## When the PR job fails
+
+`publish-reviewed` uploads to Cloudsmith prod before `catalogue-pr-auto` runs. If the PR
+job fails (no `opencpn-plugins-pr` context, no token, wrong fork), the release is on
+Cloudsmith but not in the catalogue. Don't re-run the whole workflow: it stops at the
+upload, because that version is already on prod. Either fix the setup and use **Rerun →
+Rerun from failed**, or make the PR manually, as before.
+
+To make it manually, work in bash in your local clone of your OpenCPN/plugins fork. You
+need the Cloudsmith CLI, `jq`, `wget` and `CLOUDSMITH_API_KEY`. Copy `ci/fetch-xml.sh`
+into the root of the clone first. OpenCPN/plugins checks the XML files on the PR.
+
+```
+git fetch upstream                                   # upstream = OpenCPN/plugins
+git checkout -b testplugin_pi-1.0.369 upstream/master
+export CLOUDSMITH_API_KEY="your-api-key"
+./fetch-xml.sh testplugin 1.0.369 opencpn "prod"     # saves metadata/*.xml
+git rm metadata/<older testplugin file>.xml          # once for each older file
+git add metadata/
+git commit -m "Testplugin 1.0.369: update catalogue metadata"
+git push origin testplugin_pi-1.0.369
+```
+
+Then open the PR from that branch to OpenCPN/plugins `master`. `catalogue-pr/SUMMARY.txt`
+in the `catalogue-pr-dry-run` artifacts lists the older files to remove.
+
 ## One-time setup
 
 - **Cloudsmith:** `CLOUDSMITH_API_KEY` (project environment variable), able to write to
@@ -62,7 +88,7 @@ ci/embed-package-metadata.py        ci/prepare-alpha-artifacts.py
 ci/prepare-publication-artifacts.py ci/stage-reviewed-artifacts.sh
 ci/validate-catalogue-packages.py   ci/catalogue/ocpn-plugin.xsd
 ci/tests/test_publication.py        ci/tests/test_catalogue_pull_request.py
-ci/tests/test_catalogue_metadata.py
+ci/tests/test_catalogue_metadata.py ci/fetch-xml.sh
 ```
 
 Then edit **`ci/publication.json`**: `package`, `name` (the XML `<name>`), `repository`
