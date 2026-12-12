@@ -50,6 +50,29 @@ replaced one.
 To build and check without uploading anything, trigger a pipeline with
 `run_workflow_deploy=false`.
 
+## Building only some platforms
+
+Trigger a pipeline (any branch) with the parameter `only` set to one or more words.
+Only the build jobs whose names contain one of the words run, in the `selected`
+workflow; the others stop at their first step. Nothing is staged, uploaded or released.
+
+| `only` | Builds |
+|---|---|
+| (empty, the default) | Everything, in the normal workflows |
+| `debian` | All Debian builds |
+| `trixie` | Debian 13, both architectures |
+| `flatpak-aarch64` | The aarch64 Flatpak builds |
+| `msvc macos` | Windows and macOS |
+
+## Adding or removing a platform
+
+The build jobs are in `.circleci/config.yml`, one job per kind of build. Debian and
+Flatpak run once per value of a matrix: to add Debian 15, add its codename to the
+`release` lists of the Debian jobs; to add a Flatpak SDK, add it to the `sdk` lists.
+Change the lists in all four workflows (`build_all`, `release`, `tagged`, `selected`),
+then add the new job names to `ci/publication.json` and `ci/publish-targets.txt`.
+`python ci/check-publication-config.py` names any job that is missing somewhere.
+
 ## Running the checks locally
 
 ```

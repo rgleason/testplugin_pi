@@ -7,6 +7,7 @@ in ci/publication.json.
 """
 import json
 from pathlib import Path
+import re
 import yaml
 
 CONTEXT = "opencpn-plugins-pr"
@@ -16,17 +17,37 @@ RELEASE_TAIL = ("publication-contracts", "publication-preflight", "stage-publica
                 "catalogue-pr-dry-run", "catalogue-pr-auto")
 
 
+def matrix_instances(job, options):
+    """Expand a CircleCI matrix entry into (name, options) per combination."""
+    matrix = options.pop("matrix", None)
+    if not matrix:
+        yield options.get("name", job), options
+        return
+    assert not matrix.get("exclude"), f"{job}: matrix exclude is not supported here"
+    combos = [{}]
+    for param, values in matrix["parameters"].items():
+        combos = [dict(combo, **{param: str(value)}) for combo in combos for value in values]
+    for combo in combos:
+        name = options.get("name", "-".join([job, *combo.values()]))
+        for param, value in combo.items():
+            name = re.sub(r"<<\s*matrix\." + re.escape(param) + r"\s*>>", value, name)
+        yield name, dict(options, name=name, **combo)
+
+
 def workflow_jobs(workflow):
-    jobs = {}
+    jobs, groups = {}, {}
     for entry in workflow["jobs"]:
-        if isinstance(entry, str):
-            jobs[entry] = {"job": entry}
-        else:
-            job, options = next(iter(entry.items()))
-            options = dict(options or {}, job=job)
-            name = options.get("name", job)
+        job, options = (entry, {}) if isinstance(entry, str) else next(iter(entry.items()))
+        for name, instance in matrix_instances(job, dict(options or {}, job=job)):
             assert name not in jobs, f"duplicate job {name}"
-            jobs[name] = options
+            jobs[name] = instance
+            groups.setdefault(job, []).append(name)
+    # As in CircleCI, requiring a matrix job by its job name requires every instance.
+    for options in jobs.values():
+        if "requires" in options:
+            options["requires"] = [name for required in options["requires"]
+                                   for name in (groups.get(required, [required])
+                                                if required not in jobs else [required])]
     return jobs
 
 
@@ -71,6 +92,21 @@ def check(path, settings_path):
             continue
         for name, options in workflow_jobs(workflow).items():
             assert options.get("context") != CONTEXT, f"{workflow_name}/{name} must not use {CONTEXT}"
+    # The alpha/beta build list (ci/publish-targets.txt) and the alpha and beta
+    # workflows build exactly the same jobs as the release.
+    listed = {line.strip() for line in settings_path.with_name("publish-targets.txt")
+              .read_text().splitlines() if line.strip() and not line.startswith("#")}
+    assert listed == builds, f"ci/publish-targets.txt differs from the release builds: {sorted(listed ^ builds)}"
+    for workflow_name, stage_job in (("build_all", "publication-stage"), ("tagged", "publication-stage")):
+        other = workflow_jobs(config["workflows"][workflow_name])
+        assert set(other[stage_job]["requires"]) == builds, (
+            f"{workflow_name} builds differ from the release: {sorted(set(other[stage_job]['requires']) ^ builds)}")
+    # The test workflow ("only" parameter) builds only: no staging, upload or release.
+    selected = workflow_jobs(config["workflows"]["selected"])
+    assert set(selected) == builds, f"selected builds differ: {sorted(set(selected) ^ builds)}"
+    # Every build can be skipped by the "only" parameter, as its first step.
+    for job in {options["job"] for name, options in jobs.items() if name in builds}:
+        assert config["jobs"][job]["steps"][0] == "skip-unless-selected", f"{job} must start with skip-unless-selected"
     # The precheck must not replace the reviewed dry run the PR push compares to.
     assert not any("persist_to_workspace" in step for step in config["jobs"]["catalogue-precheck"]["steps"]
                    if isinstance(step, dict))

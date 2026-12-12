@@ -18,7 +18,7 @@ push to master → publication-contracts, publication-preflight, all build jobs
 
 | Job | Script | What it does |
 |---|---|---|
-| `publication-contracts` | `check-publication-config.py`, `tests/` | Checks that the release graph still has its approval and safety rules, and that the build jobs match `publication.json`. Runs the unit tests. |
+| `publication-contracts` | `check-publication-config.py`, `tests/` | Checks that the release graph still has its approval and safety rules, and that the build jobs match `publication.json`, `publish-targets.txt` and the other workflows. Runs the unit tests. |
 | `publication-preflight` | `check-publication-request.py` | Refuses a production release that isn't from master of this repository. |
 | build jobs, step `deploy-code` | (none) | On master: keeps the tarball and XML exactly as built (`retain-artifacts`). Uploads nothing. |
 | `stage-publication` | `stage-reviewed-artifacts.sh` → `prepare-publication-artifacts.py`, `prepare-alpha-artifacts.py`, `embed-package-metadata.py`, `validate-catalogue-packages.py`, `deploy-reviewed-artifacts.py --dry-run` | Checks every platform against `publication.json` (plugin name, source, version, target, one plugin library, no test libraries). Writes the Cloudsmith URL and version `<version>+<build>.<commit>` into each XML (Cloudsmith package names are the template's usual ones: the build's XML file name plus `-tarball` or `-metadata`), embeds it in the tarball as `metadata.xml`, validates both against the catalogue schema, and writes `reviewed-publication/publication.json` with a SHA-256 for every file. |

@@ -26,7 +26,7 @@ If the plugin's `cmake/` folder comes from an older template, update it from tes
 
 | File | What to change |
 | --- | --- |
-| `.circleci/config.yml` | Keep only the build jobs this plugin builds, in all three workflows (`build_all`, `release`, `tagged`). Set the `catalogue_fork` default to `<your-github-user>/plugins`. |
+| `.circleci/config.yml` | Keep only the build jobs this plugin builds, in all four workflows (`build_all`, `release`, `tagged`, `selected`); for Debian and Flatpak, edit the matrix lists (see `ci/PUBLISHING.md`). Set the `catalogue_fork` default to `<your-github-user>/plugins`. |
 | `ci/publication.json` | `package`, `name` (the XML `<name>`), `repository` (Cloudsmith prod, e.g. `opencpn/<plugin>-prod`), `source` (the plugin's GitHub URL) and one `targets` entry per build job. |
 | `ci/publish-targets.txt` | Exactly the same build jobs, one per line. |
 | `CMakeLists.txt` | `CLOUDSMITH_USER` and `CLOUDSMITH_BASE_REPOSITORY` (the repository name without `-prod`). |
