@@ -1,7 +1,7 @@
 """Release regression tests for identities, destinations and the Cloudsmith upload.
 
 From weather_routing_pi's ci/tests/test_publication.py. The package and repository
-come from ci/publication.json, the build jobs from fixtures; the weather_routing_pi-only tests
+come from CMakeLists.txt (ci/plugin_identity.py), the build jobs from fixtures; the weather_routing_pi-only tests
 (Windows wx ABI, xweather-alpha, recovery of earlier workflows) are not included.
 """
 from contextlib import redirect_stdout

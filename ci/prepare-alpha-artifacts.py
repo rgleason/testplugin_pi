@@ -3,9 +3,9 @@
 
 From weather_routing_pi's ci/prepare-alpha-artifacts.py (the name is kept so the
 scripts can be compared side by side; it stages the production channel). The
-plugin's identity is read from ci/publication.json and its build jobs from
-.circleci/config.yml (ci/circleci_jobs.py), so this file is the same in every
-plugin.
+plugin's identity is derived from CMakeLists.txt (ci/plugin_identity.py) and its
+build jobs from .circleci/config.yml (ci/circleci_jobs.py), so this file is the
+same in every plugin.
 """
 
 import hashlib
@@ -17,7 +17,10 @@ import xml.etree.ElementTree as ET
 
 from importlib.util import module_from_spec, spec_from_file_location
 
-SETTINGS = json.loads(Path(__file__).with_name("publication.json").read_text(encoding="utf-8"))
+_identity_spec = spec_from_file_location("plugin_identity", Path(__file__).with_name("plugin_identity.py"))
+_identity = module_from_spec(_identity_spec)
+_identity_spec.loader.exec_module(_identity)
+SETTINGS = _identity.identity()
 PACKAGE = SETTINGS["package"]
 REPOSITORY = SETTINGS["repository"]
 PROFILES = {

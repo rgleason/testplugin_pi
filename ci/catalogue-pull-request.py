@@ -3,7 +3,7 @@
 
 From weather_routing_pi's ci/catalogue-pull-request.py, without its fork-test
 phase and its recover command (both unused here). Plugin details come from
-ci/publication.json through prepare-alpha-artifacts.py.
+CMakeLists.txt through prepare-alpha-artifacts.py (ci/plugin_identity.py).
 
 The catalogue XML files come only from the reviewed publication directory
 (the CircleCI artifact `reviewed-publication`), hash-checked against its

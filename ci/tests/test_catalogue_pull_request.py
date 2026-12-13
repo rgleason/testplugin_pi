@@ -1,7 +1,7 @@
 """Offline tests for the OpenCPN/plugins catalogue pull request phases.
 
 From weather_routing_pi's ci/tests/test_catalogue_pull_request.py, without its
-fork-test phase. Identity comes from ci/publication.json; the build jobs are fixtures.
+fork-test phase. Identity comes from CMakeLists.txt (ci/plugin_identity.py); the build jobs are fixtures.
 """
 from contextlib import redirect_stdout
 import importlib.util

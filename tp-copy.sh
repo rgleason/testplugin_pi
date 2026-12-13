@@ -14,6 +14,12 @@ cp -r ../testplugin_pi/build-deps/* ./build-deps/
 cp -r ../testplugin_pi/buildosx/* ./buildosx/
 cp ../testplugin_pi/ci/* ./ci/
 cp ../testplugin_pi/ci/extras/circleci-build-flatpak_extra_libs.txt ./ci/extras/
+# Release pipeline (ci/ADDING-TO-A-PLUGIN.md): its tests and the pinned catalogue schema
+mkdir -p ./ci/tests ./ci/catalogue
+cp -r ../testplugin_pi/ci/tests/* ./ci/tests/
+cp -r ../testplugin_pi/ci/catalogue/* ./ci/catalogue/
+# The plugin's identity now comes from CMakeLists.txt; remove the old identity file
+rm -f ./ci/publication.json
 cp -r ../testplugin_pi/cmake/* ./cmake/
 cp -r ../testplugin_pi/mingw/* ./mingw/
 cp -r ../testplugin_pi/msvc/* ./msvc/
@@ -26,14 +32,8 @@ cp ../testplugin_pi/.clang-format ./
 cp ../testplugin_pi/.cmake-format.yaml ./
 cp ../testplugin_pi/.editorconfig ./
 cp ../testplugin_pi/.gitignore ./
-cp ../testplugin_pi/.travis.yml ./
-cp ../testplugin_pi/appveyor.yml ./
-cp ../testplugin_pi/bld.bat ./
 cp ../testplugin_pi/build-local-package-example.sh ./
-cp ../testplugin_pi/compile.bat ./
-cp ../testplugin_pi/make-new-plugin.sh ./
 cp ../testplugin_pi/run-circleci-local.txt ./
-cp ../testplugin_pi/submod-up.bat ./
 cp ../testplugin_pi/update_submodule_branch.sh ./
 echo "Template Files are copied"
 echo "."

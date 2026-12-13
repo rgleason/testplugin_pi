@@ -1,7 +1,0 @@
-{
-  "about": "The plugin's identity for the master release pipeline (ci/RELEASE-PIPELINE.md). The build jobs are not listed here: they come from .circleci/config.yml (ci/circleci_jobs.py).",
-  "package": "testplugin_pi",
-  "name": "Testplugin",
-  "repository": "opencpn/testplugin-prod",
-  "source": "https://github.com/rgleason/testplugin_pi"
-}

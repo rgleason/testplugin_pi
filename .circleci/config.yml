@@ -48,7 +48,7 @@ std-filters: &std-filters
             - tmp
 # Push to master: a prod release, the same way as weather_routing_pi (its scripts,
 # adapted; ci/RELEASE-PIPELINE.md). One approval, then Cloudsmith prod and the
-# OpenCPN/plugins catalogue PR. Plugin details: ci/publication.json.
+# OpenCPN/plugins catalogue PR. Plugin details: CMakeLists.txt (ci/plugin_identity.py).
 release-filters: &release-filters
     filters:
         branches:

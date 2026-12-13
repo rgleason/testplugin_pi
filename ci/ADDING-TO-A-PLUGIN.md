@@ -4,7 +4,9 @@ These steps copy testplugin_pi's release pipeline into another plugin. After the
 
 ## 1. Copy the files from testplugin_pi
 
-Copy these unchanged:
+**Option A, the whole TP template (recommended):** with testplugin_pi next to the plugin (`../testplugin_pi`), copy `tp-copy.bat` (Windows) or `tp-copy.sh` into the plugin's folder and run it there. It copies `.circleci/`, `ci/` (with `ci/tests/` and `ci/catalogue/`), `cmake/`, `msvc/`, `build-deps/`, `buildosx/`, `mingw/` and the root template files, and removes an old `ci/publication.json`. This also brings the build scripts and CMake template files the build jobs need (for example `ci/circleci-build-msvc-64.bat` and the Debian forky support), so use it unless the plugin's template is already current. Then compare `CMakeLists.txt` with testplugin_pi's, as the script reminds you.
+
+**Option B, the release pipeline only** (the plugin already has the current TP template). Copy these unchanged:
 
 ```
 ci/catalogue-pull-request.py        ci/check-publication-config.py
@@ -13,7 +15,7 @@ ci/embed-package-metadata.py        ci/prepare-alpha-artifacts.py
 ci/prepare-publication-artifacts.py ci/stage-reviewed-artifacts.sh
 ci/validate-catalogue-packages.py   ci/publish_stage.py
 ci/publish_upload.py                ci/fetch-xml.sh
-ci/circleci_jobs.py
+ci/circleci_jobs.py                 ci/plugin_identity.py
 ci/ocpn-plugins.xsd                 ci/ocpn-plugin.xsd
 ci/catalogue/ocpn-plugin.xsd        ci/tests/
 ci/RELEASE-PIPELINE.md              ci/PUBLISHING.md
@@ -21,15 +23,14 @@ ci/ADDING-TO-A-PLUGIN.md            cmake/in-files/cloudsmith-upload.sh.in
 .circleci/config.yml
 ```
 
-If the plugin's `cmake/` folder comes from an older template, update it from testplugin_pi first.
+If the plugin's `cmake/`, `msvc/` or `ci/circleci-build-*` files come from an older template, use option A instead.
 
 ## 2. Edit the plugin's own settings
 
 | File | What to change |
 | --- | --- |
 | `.circleci/config.yml` | Keep only the build jobs this plugin builds, in all four workflows (`build_all`, `release`, `tagged`, `selected`). Debian and Flatpak are matrices: change the `release` list (e.g. `[bookworm, trixie, forky]`) or the `sdk` list (e.g. `["24.08", "25.08", "26.08"]`). Set the `catalogue_fork` default to `<your-github-user>/plugins`. Leave the `only` default empty. |
-| `ci/publication.json` | `package`, `name` (the XML `<name>`), `repository` (Cloudsmith prod, e.g. `opencpn/<plugin>-prod`) and `source` (the plugin's GitHub URL). No build jobs: those come from `config.yml` only. |
-| `CMakeLists.txt` | `CLOUDSMITH_USER` and `CLOUDSMITH_BASE_REPOSITORY` (the repository name without `-prod`). |
+| `CMakeLists.txt` | `PACKAGE`, `COMMON_NAME`, `CLOUDSMITH_USER`, `CLOUDSMITH_BASE_REPOSITORY` (the repository name without `-prod`) and `PROD`. The release scripts read the plugin's identity from these (`ci/plugin_identity.py`); there is no separate identity file. Check it with `python ci/plugin_identity.py`. |
 
 ## 3. Check locally
 

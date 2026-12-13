@@ -2,8 +2,10 @@
 
 A push to master is a release candidate. It works the same way as weather_routing_pi's
 release, using that plugin's scripts, adapted so they are the same in every plugin. The
-only plugin-specific file is **`ci/publication.json`**: the plugin's identity. The build jobs
-are not listed anywhere else: the scripts read them from `.circleci/config.yml`
+plugin's identity comes from `CMakeLists.txt`, the same values the build uses
+(`ci/plugin_identity.py`: package `PACKAGE`_pi, name `COMMON_NAME`, repository
+`CLOUDSMITH_USER`/`CLOUDSMITH_BASE_REPOSITORY`-`PROD`, source the GitHub repository).
+Run `python ci/plugin_identity.py` to see it. The build jobs are not listed anywhere else: the scripts read them from `.circleci/config.yml`
 (`ci/circleci_jobs.py`; every job with a `deploy-code` step is a build job).
 
 Alpha (other branches) and beta (tags) are unchanged: see [`PUBLISHING.md`](PUBLISHING.md).
@@ -72,7 +74,7 @@ in the `catalogue-pr-dry-run` artifacts lists the older files to remove.
 ## One-time setup
 
 - **Cloudsmith:** `CLOUDSMITH_API_KEY` (project environment variable), able to write to
-  the prod repository in `publication.json`.
+  the prod repository (`python ci/plugin_identity.py`).
 - **GitHub:** fork `rgleason/plugins` (pipeline parameter `catalogue_fork`). A classic token
   with only `public_repo`, from an account without write access to OpenCPN/plugins.
 - **CircleCI context `opencpn-plugins-pr`:** variable `CATALOGUE_GITHUB_TOKEN`; project
@@ -91,11 +93,10 @@ ci/prepare-publication-artifacts.py ci/stage-reviewed-artifacts.sh
 ci/validate-catalogue-packages.py   ci/catalogue/ocpn-plugin.xsd
 ci/tests/test_publication.py        ci/tests/test_catalogue_pull_request.py
 ci/tests/test_catalogue_metadata.py ci/fetch-xml.sh
-ci/circleci_jobs.py
+ci/circleci_jobs.py                 ci/plugin_identity.py
 ```
 
-Then edit **`ci/publication.json`**: `package`, `name` (the XML `<name>`), `repository`
-(Cloudsmith prod) and `source` (the XML `<source>`). The build jobs are the ones in
+There is nothing to edit for the identity: it comes from `CMakeLists.txt`. The build jobs are the ones in
 `.circleci/config.yml`; `publication-contracts` refuses the release if the workflows
 don't all build the same jobs.
 

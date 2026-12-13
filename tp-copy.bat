@@ -13,6 +13,11 @@ xcopy ..\testplugin_pi\build-deps\* .\build-deps\ /s /v /y
 xcopy ..\testplugin_pi\buildosx\* .\buildosx\ /s /v /y
 xcopy ..\testplugin_pi\ci\* .\ci\ /v /y
 xcopy ..\testplugin_pi\ci\extras\circleci-build-flatpak_extra_libs.txt .\ci\extras\ /v /y
+REM Release pipeline (ci\ADDING-TO-A-PLUGIN.md): its tests and the pinned catalogue schema
+xcopy ..\testplugin_pi\ci\tests\* .\ci\tests\ /s /v /y /i
+xcopy ..\testplugin_pi\ci\catalogue\* .\ci\catalogue\ /s /v /y /i
+REM The plugin's identity now comes from CMakeLists.txt; remove the old identity file
+if exist .\ci\publication.json del .\ci\publication.json
 xcopy ..\testplugin_pi\cmake\* .\cmake\ /s /v /y
 xcopy ..\testplugin_pi\mingw\* .\mingw\ /s /v /y
 xcopy ..\testplugin_pi\msvc\* .\msvc\ /s /v /y
@@ -25,14 +30,8 @@ xcopy ..\testplugin_pi\.clang-format .\ /v /y
 xcopy ..\testplugin_pi\.cmake-format.yaml .\ /v /y
 xcopy ..\testplugin_pi\.editorconfig .\ /v /y
 xcopy ..\testplugin_pi\.gitignore .\ /v /y
-xcopy ..\testplugin_pi\.travis.yml .\ /v /y
-xcopy ..\testplugin_pi\appveyor.yml .\ /v /y
-xcopy ..\testplugin_pi\bld.bat .\ /v /y
 xcopy ..\testplugin_pi\build-local-package-example.sh .\ /v /y
-xcopy ..\testplugin_pi\compile.bat .\ /v /y
-xcopy ..\testplugin_pi\make-new-plugin.sh .\ /v /y
 xcopy ..\testplugin_pi\run-circleci-local.txt .\ /v /y
-xcopy ..\testplugin_pi\submod-up.bat .\ /v /y
 xcopy ..\testplugin_pi\update_submodule_branch.sh .\ /v /y
 echo Template Folders are copied
 echo .

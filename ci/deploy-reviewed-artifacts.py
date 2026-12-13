@@ -2,7 +2,7 @@
 """Upload staged, hash-checked artifacts to the selected channel only.
 
 From weather_routing_pi's ci/deploy-reviewed-artifacts.py; generic (the repository
-and package come from ci/publication.json).
+and package come from CMakeLists.txt, ci/plugin_identity.py).
 """
 import argparse
 import hashlib

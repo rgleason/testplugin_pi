@@ -2,7 +2,7 @@
 """Reject mismatched release requests before staging the build matrix.
 
 From weather_routing_pi's ci/check-publication-request.py, without its
-xweather-alpha channel. The repository comes from ci/publication.json.
+xweather-alpha channel. The repository comes from ci/plugin_identity.py.
 """
 import argparse
 import importlib.util
