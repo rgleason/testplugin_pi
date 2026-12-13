@@ -31,8 +31,18 @@ xcopy ..\testplugin_pi\.cmake-format.yaml .\ /v /y
 xcopy ..\testplugin_pi\.editorconfig .\ /v /y
 xcopy ..\testplugin_pi\.gitignore .\ /v /y
 xcopy ..\testplugin_pi\build-local-package-example.sh .\ /v /y
+xcopy ..\testplugin_pi\bldwin.bat .\ /v /y
+xcopy ..\testplugin_pi\bldwin.sh .\ /v /y
+xcopy ..\testplugin_pi\bldwin64.bat .\ /v /y
+xcopy ..\testplugin_pi\bldwin-3264.bat .\ /v /y
+xcopy ..\testplugin_pi\mod-add-new.bat .\ /v /y
+xcopy ..\testplugin_pi\mod-add-new.sh .\ /v /y
+xcopy ..\testplugin_pi\mod-rm+add.bat .\ /v /y
+xcopy ..\testplugin_pi\mod-update.bat .\ /v /y
+xcopy ..\testplugin_pi\mod-update.sh .\ /v /y
+xcopy ..\testplugin_pi\tp-add.bat .\ /v /y
+xcopy ..\testplugin_pi\tp-add.sh .\ /v /y
 xcopy ..\testplugin_pi\run-circleci-local.txt .\ /v /y
-xcopy ..\testplugin_pi\update_submodule_branch.sh .\ /v /y
 echo Template Folders are copied
 echo .
 echo Template files are copied. 

@@ -33,8 +33,18 @@ cp ../testplugin_pi/.cmake-format.yaml ./
 cp ../testplugin_pi/.editorconfig ./
 cp ../testplugin_pi/.gitignore ./
 cp ../testplugin_pi/build-local-package-example.sh ./
+cp ../testplugin_pi/bldwin.bat ./
+cp ../testplugin_pi/bldwin.sh ./
+cp ../testplugin_pi/bldwin64.bat ./
+cp ../testplugin_pi/bldwin-3264.bat ./
+cp ../testplugin_pi/mod-add-new.bat ./
+cp ../testplugin_pi/mod-add-new.sh ./
+cp ../testplugin_pi/mod-rm+add.bat ./
+cp ../testplugin_pi/mod-update.bat ./
+cp ../testplugin_pi/mod-update.sh ./
+cp ../testplugin_pi/tp-add.bat ./
+cp ../testplugin_pi/tp-add.sh ./
 cp ../testplugin_pi/run-circleci-local.txt ./
-cp ../testplugin_pi/update_submodule_branch.sh ./
 echo "Template Files are copied"
 echo "."
 echo "Template files are copied."

@@ -45,6 +45,11 @@ TEMPLATE_DIRS = ("ci", "cmake", "msvc", "build-deps")
 NOT_TEMPLATE = {"ci/extras/extra_libs.txt", "ci/extras/README.txt", ".circleci/config.yml",
                 "ci/RELEASE-PIPELINE.md", "ci/PUBLISHING.md", "ci/ADDING-TO-A-PLUGIN.md"}
 SD_TEMPLATE = ("Plugin.cmake",)
+# Root files the template dropped; --remove-obsolete removes exactly these.
+OBSOLETE = (".travis.yml", "appveyor.yml", "bld.bat", "compile.bat", "make-new-plugin.sh", "submod-up.bat",
+            "update_submodule_branch.sh")  # replaced by mod-update.sh
+# Folders tp-copy fills from the template; other files in them are listed for review.
+COPIED_DIRS = (".circleci", "ci", "cmake", "msvc", "build-deps", "buildosx", "mingw")
 # Plugins on the TP template that do not get this pipeline (GitHub repository name).
 EXCLUDED = {
     "weather_routing_pi": "has its own release pipeline (the one these scripts came from)",
@@ -179,6 +184,50 @@ def check_files(plugin, report):
         report.ok(f"catalogue PR fork: {fork[1]}")
 
 
+def leftovers(plugin, report, remove):
+    """List files tp-copy leaves behind; with remove, delete the OBSOLETE ones.
+    Nothing else is ever deleted: files the template lacks are often the plugin's own."""
+    tracked = set((git(plugin, "ls-files") or "").splitlines())
+    obsolete = [f for f in OBSOLETE if (plugin / f).exists()]
+    if obsolete and remove:
+        in_git = [f for f in obsolete if f in tracked]
+        if in_git and run(["git", "rm", "-q", "--", *in_git], plugin).returncode:
+            report.fail("--remove-obsolete: git rm failed for " + ", ".join(in_git))
+            return
+        for f in obsolete:
+            if f not in in_git:
+                (plugin / f).unlink()
+        report.ok("removed obsolete files (staged with git rm): " + ", ".join(obsolete))
+    elif obsolete:
+        report.warn("obsolete files the template dropped (--remove-obsolete removes them): " + ", ".join(obsolete))
+
+    extra = sorted(f for f in tracked if f.split("/", 1)[0] in COPIED_DIRS and not (TP / f).exists())
+    if extra:
+        report.note(f"review: {len(extra)} files in the template's folders that the template doesn't have "
+                    "(the plugin's own, or old; never removed by this script):")
+        for f in extra[:15]:
+            report.note("  " + f)
+        if len(extra) > 15:
+            report.note(f"  ... and {len(extra) - 15} more (git ls-files, compared with testplugin_pi)")
+
+    # The committed config.yml may run the plugin's own jobs, which the template's would drop.
+    committed = run(["git", "show", "HEAD:.circleci/config.yml"], plugin).stdout
+    def refs(text):
+        return {m.replace("\\", "/") for m in re.findall(r"(?<![\w-])ci[\\/][\w.-]+", text)}
+    template_refs = refs((TP / ".circleci" / "config.yml").read_text(encoding="utf-8"))
+    used = sorted(r for r in refs(committed) - template_refs
+                  if any(f == r or f.startswith(r + "/") for f in tracked))
+    own = [r for r in used if not (TP / r).exists()]
+    dropped = [r for r in used if (TP / r).exists()]
+    if own:
+        report.warn("the plugin's committed config.yml runs its own CI files: " + ", ".join(own)
+                    + ". tp-copy replaces config.yml with the template's, which drops those jobs; "
+                    "check nothing is lost before committing.")
+    if dropped:
+        report.note("note: the committed config.yml also runs " + ", ".join(dropped)
+                    + ", which the template's config.yml no longer uses (those builds stop).")
+
+
 def check_tests(plugin, report):
     config = run([sys.executable, "ci/check-publication-config.py"], plugin)
     if config.returncode:
@@ -244,6 +293,7 @@ def setup(plugin, args):
             return report, None
         if not run_tp_copy(plugin, report):
             return report, None
+    leftovers(plugin, report, args.remove_obsolete)
     if not (plugin / "ci" / "plugin_identity.py").is_file():
         report.needs_copy = True
         report.fail("ci/plugin_identity.py missing: the release pipeline is not copied yet; run with --copy")
@@ -259,6 +309,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("plugins", nargs="+", help="plugin folders; a quoted glob such as \"../*_pi\" works")
     parser.add_argument("--copy", action="store_true", help="run tp-copy in each plugin first")
+    parser.add_argument("--remove-obsolete", action="store_true",
+                        help="remove the root files the template dropped (" + ", ".join(OBSOLETE) + ") with git rm")
     parser.add_argument("--no-tests", action="store_true", help="skip ci/tests and the config check (faster)")
     args = parser.parse_args()
 

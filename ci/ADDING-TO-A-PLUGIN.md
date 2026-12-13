@@ -9,9 +9,12 @@ These steps copy testplugin_pi's release pipeline into another plugin. After the
 ```
 python tp-setup.py "../*_pi"                  # check: ready, copy (needs --copy), skip or FAIL
 python tp-setup.py --copy ../watchdog_pi       # run tp-copy, then check
+python tp-setup.py --copy --remove-obsolete ../watchdog_pi   # also git rm the files the template dropped
 ```
 
 `--copy` runs tp-copy (option A below) and needs a plugin with no uncommitted changes, next to testplugin_pi. The script skips plugins that are not for this pipeline (Shipdriver template, weather_routing_pi, xweather_routing_pi, dashboard_tactics_pi, and ocpn_draw_pi and xgrib_pi, which are not ours) and refuses one whose identity can't be read from `CMakeLists.txt`. Comparing `CMakeLists.txt` with testplugin_pi's stays a manual step.
+
+tp-copy only copies; it removes nothing but an old `ci/publication.json`. The script lists what is left over: the root files the template dropped (`.travis.yml`, `appveyor.yml`, `bld.bat`, `compile.bat`, `make-new-plugin.sh`, `submod-up.bat`, `update_submodule_branch.sh` (now `mod-update.sh`); `--remove-obsolete` removes exactly these with `git rm`), files in the template's folders that the template doesn't have (often the plugin's own, such as `cmake/FindPortaudio.cmake`; never removed), and CI files the plugin's committed `config.yml` runs that the template's doesn't (its own jobs would be lost when tp-copy replaces `config.yml`).
 
 ## 1. Copy the files from testplugin_pi
 
