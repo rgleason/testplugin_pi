@@ -14,6 +14,8 @@ folder given:
        - the pipeline, build scripts and CMake template files are the
          template's (a difference means: run again with --copy)
        - every ci/ script .circleci/config.yml runs exists
+       - the opencpn-libs submodule commit is the template's or newer
+         (older ones lack build fixes; update with mod-update)
        - the plugin's own copy of the tests and config check pass
   4. Prints what is left to do by hand (Cloudsmith, CircleCI), with this
      plugin's names filled in.
@@ -155,6 +157,46 @@ def check_identity(plugin, report):
     owner_base = identity["repository"].rsplit("-", 1)[0]
     identity["repositories"] = [f"{owner_base}-{variables.get(n) or '?'}" for n in ("ALPHA", "BETA", "PROD")]
     return identity
+
+
+def check_opencpn_libs(plugin, report):
+    """The opencpn-libs commit the plugin records against testplugin_pi's. Older
+    commits lack fixes the template's builds rely on (<cstdint> in the API headers,
+    SENTENCE::operator+=(unsigned long long) for 32-bit MSVC). Uses testplugin_pi's
+    opencpn-libs clone to compare; nothing is fetched."""
+    def gitlink(repo, rev):
+        # ls-tree: "160000 commit <sha>\tpath"; ls-files -s (the index): "160000 <sha> 0\tpath"
+        if rev:
+            parts = (git(repo, "ls-tree", rev, "opencpn-libs") or "").split()
+            return parts[2] if len(parts) > 2 and parts[0] == "160000" else None
+        parts = (git(repo, "ls-files", "-s", "opencpn-libs") or "").split()
+        return parts[1] if len(parts) > 1 and parts[0] == "160000" else None
+    template = gitlink(TP, "HEAD")
+    if template is None:
+        report.warn("testplugin_pi has no opencpn-libs submodule: opencpn-libs check skipped")
+        return
+    mine = gitlink(plugin, None)  # the index: what the next commit records
+    if mine is None:
+        report.warn("no opencpn-libs submodule; the template builds with it (add it with mod-add-new)")
+        return
+    libs = TP / "opencpn-libs"
+    def ancestor(a, b):
+        return run(["git", "merge-base", "--is-ancestor", a, b], libs).returncode
+    short = lambda c: c[:7]
+    if mine == template:
+        report.ok(f"opencpn-libs {short(mine)}: same as testplugin_pi")
+    elif ancestor(mine, template) == 0:
+        report.warn(f"opencpn-libs {short(mine)} is older than testplugin_pi's {short(template)}: "
+                    "builds may fail (missing <cstdint>, 32-bit MSVC link errors); "
+                    "run mod-update in the plugin and commit")
+    elif ancestor(template, mine) == 0:
+        report.ok(f"opencpn-libs {short(mine)}: newer than testplugin_pi's {short(template)}")
+    elif run(["git", "cat-file", "-e", mine + "^{commit}"], libs).returncode:
+        report.warn(f"opencpn-libs {short(mine)} is unknown to testplugin_pi's clone; "
+                    "fetch in testplugin_pi/opencpn-libs and run again, or run mod-update in the plugin")
+    else:
+        report.warn(f"opencpn-libs {short(mine)} is not on the line of testplugin_pi's {short(template)} "
+                    "(a fork or another branch); check it has the template's build fixes, or run mod-update")
 
 
 def check_files(plugin, report):
@@ -302,6 +344,7 @@ def setup(plugin, args):
         if not run_tp_copy(plugin, report):
             return report, None
     leftovers(plugin, report, args.remove_obsolete)
+    check_opencpn_libs(plugin, report)  # tp-copy doesn't touch the submodule
     if not (plugin / "ci" / "plugin_identity.py").is_file():
         report.needs_copy = True
         report.fail("ci/plugin_identity.py missing: the release pipeline is not copied yet; run with --copy")
