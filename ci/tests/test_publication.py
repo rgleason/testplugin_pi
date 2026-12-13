@@ -148,8 +148,8 @@ class Publication(unittest.TestCase):
         self.assertTrue(all(job.startswith("build-") for job in jobs))
 
     def test_xml_named_differently_from_its_tarball_is_paired(self):
-        # Flatpak builds: testplugin_pi-<v>-aarch64_flatpak-24.08.tar.gz with
-        # testplugin_pi-<v>-flatpak-aarch64-24.08-flatpak.xml
+        # Builds from an older template name the Flatpak tarball differently from
+        # its XML (<pkg>-<v>-aarch64_flatpak-24.08.tar.gz); still paired by version.
         job = sorted(TARGETS)[0]
         directory, archive, metadata = self.pair(job, xml_name=f"{PROFILE['package']}-{VERSION}-other-name.xml")
         self.assertEqual(prepare.inspect_pair(directory, "production")[0], archive)
