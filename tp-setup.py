@@ -100,6 +100,14 @@ def same_text(a, b):
         return False
 
 
+def crlf_scripts():
+    """Template .sh files tp-copy would copy with Windows line endings. tp-copy copies
+    from this working tree, and bash (CircleCI, Git Bash) fails on CRLF scripts."""
+    copied = list(TP.glob("*.sh")) + [f for d in COPIED_DIRS for f in (TP / d).rglob("*.sh")]
+    return sorted(f.relative_to(TP).as_posix() for f in copied
+                  if f.is_file() and b"\r\n" in f.read_bytes())
+
+
 def template_files():
     out = run(["git", "ls-files", *TEMPLATE_DIRS], TP).stdout.split()
     return [f for f in out if f not in NOT_TEMPLATE and not f.endswith((".bak", ".old"))]
@@ -326,6 +334,16 @@ def main():
         except ImportError:
             parser.error("PyYAML is needed for the config check: python -m pip install PyYAML "
                          "(or use --no-tests)")
+
+    crlf = crlf_scripts()
+    if crlf:
+        print(("REFUSED: " if args.copy else "WARN: ") + "these template scripts in testplugin_pi have Windows "
+              "(CRLF) line endings, which bash can't run; tp-copy would copy them as they are:")
+        for f in crlf:
+            print("  " + f)
+        print("Convert them to LF (in the editor, or: dos2unix <file>) and run again.\n")
+        if args.copy:
+            return 1
 
     results = []
     for plugin in folders:
