@@ -2,6 +2,17 @@
 
 These steps copy testplugin_pi's release pipeline into another plugin. After them, a push to master builds every platform, waits for your approval, uploads to Cloudsmith prod and opens a PR on OpenCPN/plugins. Full details: `ci/RELEASE-PIPELINE.md` and `ci/PUBLISHING.md` in testplugin_pi.
 
+## The setup script
+
+`tp-setup.py` in testplugin_pi does steps 1 and 3 for one plugin or many, and prints step 4 with the plugin's names filled in. It commits and pushes nothing.
+
+```
+python tp-setup.py "../*_pi"                  # check: ready, copy (needs --copy), skip or FAIL
+python tp-setup.py --copy ../watchdog_pi       # run tp-copy, then check
+```
+
+`--copy` runs tp-copy (option A below) and needs a plugin with no uncommitted changes, next to testplugin_pi. The script skips plugins that are not for this pipeline (Shipdriver template, weather_routing_pi, xweather_routing_pi, dashboard_tactics_pi, and ocpn_draw_pi and xgrib_pi, which are not ours) and refuses one whose identity can't be read from `CMakeLists.txt`. Comparing `CMakeLists.txt` with testplugin_pi's stays a manual step.
+
 ## 1. Copy the files from testplugin_pi
 
 **Option A, the whole TP template (recommended):** with testplugin_pi next to the plugin (`../testplugin_pi`), copy `tp-copy.bat` (Windows) or `tp-copy.sh` into the plugin's folder and run it there. It copies `.circleci/`, `ci/` (with `ci/tests/` and `ci/catalogue/`), `cmake/`, `msvc/`, `build-deps/`, `buildosx/`, `mingw/` and the root template files, and removes an old `ci/publication.json`. This also brings the build scripts and CMake template files the build jobs need (for example `ci/circleci-build-msvc-64.bat` and the Debian forky support), so use it unless the plugin's template is already current. Then compare `CMakeLists.txt` with testplugin_pi's, as the script reminds you.

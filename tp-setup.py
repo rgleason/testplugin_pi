@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""Set up the TP template's CI release pipeline in other plugins, and check them.
+
+Run from anywhere; testplugin_pi is the folder this script is in. For each plugin
+folder given:
+
+  1. Refuses plugins the pipeline is not for (Shipdriver template, no git, no
+     GitHub origin) and, with --copy, a plugin with uncommitted changes.
+  2. With --copy, runs tp-copy (tp-copy.bat on Windows, tp-copy.sh elsewhere)
+     in the plugin folder, which must be next to testplugin_pi.
+  3. Checks the plugin as CircleCI will see it:
+       - the identity from CMakeLists.txt (ci/plugin_identity.py), and the
+         BETA/ALPHA repositories the alpha/beta uploads use
+       - the pipeline, build scripts and CMake template files are the
+         template's (a difference means: run again with --copy)
+       - every ci/ script .circleci/config.yml runs exists
+       - the plugin's own copy of the tests and config check pass
+  4. Prints what is left to do by hand (Cloudsmith, CircleCI), with this
+     plugin's names filled in.
+
+Nothing is committed or pushed. Review with git diff / git status in the plugin.
+
+  python tp-setup.py ../watchdog_pi                 check only
+  python tp-setup.py --copy ../watchdog_pi          copy the template, then check
+  python tp-setup.py "../*_pi"                      check several (quoted glob)
+"""
+import argparse
+import glob
+import importlib.util
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+TP = Path(__file__).resolve().parent
+# Checking must not leave __pycache__ folders in the plugins.
+sys.dont_write_bytecode = True
+os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+
+# Files the release pipeline and the build jobs need exactly as in the template.
+# (config.yml may differ: a plugin can drop build jobs. ci/extras is per plugin.)
+TEMPLATE_DIRS = ("ci", "cmake", "msvc", "build-deps")
+NOT_TEMPLATE = {"ci/extras/extra_libs.txt", "ci/extras/README.txt", ".circleci/config.yml",
+                "ci/RELEASE-PIPELINE.md", "ci/PUBLISHING.md", "ci/ADDING-TO-A-PLUGIN.md"}
+SD_TEMPLATE = ("Plugin.cmake",)
+# Plugins on the TP template that do not get this pipeline (GitHub repository name).
+EXCLUDED = {
+    "weather_routing_pi": "has its own release pipeline (the one these scripts came from)",
+    "xweather_routing_pi": "has its own release pipeline (weather_routing_pi's)",
+    "dashboard_tactics_pi": "separate case: PACKAGE and COMMON_NAME depend on TACTICS_INSTRUMENTS",
+    "ocpn_draw_pi": "not Rick's plugin",
+    "xgrib_pi": "not Rick's plugin",
+}
+
+
+class Report:
+    def __init__(self, name):
+        self.name, self.lines, self.failed, self.warned = name, [], False, False
+        self.skipped = self.needs_copy = False
+
+    def skip(self, text):
+        self.skipped = True
+        self.lines.append(f"  skip  {text}")
+
+    def ok(self, text):
+        self.lines.append(f"  ok    {text}")
+
+    def warn(self, text):
+        self.warned = True
+        self.lines.append(f"  WARN  {text}")
+
+    def fail(self, text):
+        self.failed = True
+        self.lines.append(f"  FAIL  {text}")
+
+    def note(self, text):
+        self.lines.append(f"        {text}")
+
+
+def run(args, cwd, **options):
+    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, **options)
+
+
+def git(plugin, *args):
+    result = run(["git", *args], plugin)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def same_text(a, b):
+    try:
+        return a.read_bytes().replace(b"\r\n", b"\n") == b.read_bytes().replace(b"\r\n", b"\n")
+    except OSError:
+        return False
+
+
+def template_files():
+    out = run(["git", "ls-files", *TEMPLATE_DIRS], TP).stdout.split()
+    return [f for f in out if f not in NOT_TEMPLATE and not f.endswith((".bak", ".old"))]
+
+
+def run_tp_copy(plugin, report):
+    if plugin.parent != TP.parent:
+        report.fail(f"--copy: tp-copy needs the plugin next to testplugin_pi ({TP.parent})")
+        return False
+    if os.name == "nt":
+        args = ["cmd", "/c", str(TP / "tp-copy.bat")]
+    else:
+        args = ["bash", str(TP / "tp-copy.sh")]
+    # tp-copy waits for Enter at each step; answer them.
+    result = subprocess.run(args, cwd=plugin, input="\n" * 20, capture_output=True, text=True)
+    if result.returncode:
+        report.fail(f"tp-copy failed (exit {result.returncode}): {result.stderr.strip()[-300:]}")
+        return False
+    changed = git(plugin, "status", "--porcelain") or ""
+    report.ok(f"tp-copy ran; {len(changed.splitlines())} files changed or added (git status)")
+    return True
+
+
+def check_identity(plugin, report):
+    """The identity as the plugin's own ci/plugin_identity.py derives it (locally:
+    from the git remote; on CircleCI the project name gives the same)."""
+    spec = importlib.util.spec_from_file_location(
+        "plugin_identity_" + re.sub(r"\W", "_", plugin.name), plugin / "ci" / "plugin_identity.py")
+    module = importlib.util.module_from_spec(spec)
+    saved = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("CIRCLE")}
+    try:
+        spec.loader.exec_module(module)
+        identity = module.identity()
+        variables = module.cmake_variables(plugin / "CMakeLists.txt")
+    except Exception as error:  # the plugin's file: report, don't crash the batch
+        report.fail(f"identity: {error}")
+        return None
+    finally:
+        os.environ.update(saved)
+    report.ok(f"identity: {identity['package']}, \"{identity['name']}\", {identity['repository']}")
+    report.ok(f"source:   {identity['source']}")
+    for name in ("BETA", "ALPHA"):
+        if not variables.get(name):
+            report.fail(f"CMakeLists.txt: {name} is not set (alpha/beta upload repository suffix)")
+    owner_base = identity["repository"].rsplit("-", 1)[0]
+    identity["repositories"] = [f"{owner_base}-{variables.get(n) or '?'}" for n in ("ALPHA", "BETA", "PROD")]
+    return identity
+
+
+def check_files(plugin, report):
+    missing, differ = [], []
+    for name in template_files():
+        target = plugin / name
+        if not target.exists():
+            missing.append(name)
+        elif not same_text(TP / name, target):
+            differ.append(name)
+    if missing or differ:
+        report.needs_copy = True
+        report.fail(f"template files: {len(missing)} missing, {len(differ)} different; run with --copy")
+        for name in (missing + differ)[:12]:
+            report.note(("missing   " if name in missing else "different ") + name)
+        if len(missing) + len(differ) > 12:
+            report.note(f"... and {len(missing) + len(differ) - 12} more")
+    else:
+        report.ok("pipeline, build scripts and CMake template files match testplugin_pi")
+    config = plugin / ".circleci" / "config.yml"
+    if not config.is_file():
+        report.fail(".circleci/config.yml missing")
+        return
+    if not same_text(TP / ".circleci" / "config.yml", config):
+        report.warn(".circleci/config.yml differs from testplugin_pi's (fine if build jobs were dropped on purpose)")
+    text = config.read_text(encoding="utf-8")
+    scripts = sorted({s.replace("\\", "/") for s in re.findall(r"ci[\\/][\w.-]+\.(?:sh|bat|py)", text)})
+    absent = [s for s in scripts if not (plugin / s).is_file()]
+    if absent:
+        report.fail("config.yml runs scripts that are missing: " + ", ".join(absent))
+    else:
+        report.ok(f"all {len(scripts)} ci/ scripts config.yml runs are present")
+    fork = re.search(r"catalogue_fork:.*?default:\s*(\S+)", text, re.S)
+    if fork:
+        report.ok(f"catalogue PR fork: {fork[1]}")
+
+
+def check_tests(plugin, report):
+    config = run([sys.executable, "ci/check-publication-config.py"], plugin)
+    if config.returncode:
+        report.fail("ci/check-publication-config.py: " + (config.stderr.strip().splitlines() or ["?"])[-1])
+    else:
+        report.ok(config.stdout.strip().splitlines()[-1])
+    tests = run([sys.executable, "-m", "unittest", "discover", "-s", "ci/tests"], plugin)
+    summary = [line for line in tests.stderr.splitlines() if line.startswith("Ran ")]
+    if tests.returncode:
+        report.fail("ci/tests failed: " + (tests.stderr.strip().splitlines() or ["?"])[-1])
+    else:
+        report.ok(f"ci/tests pass ({summary[-1][4:] if summary else 'ok'})")
+
+
+def manual_steps(identity):
+    owner, repo = identity["source"].rstrip("/").rsplit("/", 2)[-2:]
+    alpha, beta, prod = identity["repositories"]
+    return [
+        f"Cloudsmith: repositories {alpha}, {beta} and {prod} exist; "
+        f"the CLOUDSMITH_API_KEY account can write to them.",
+        f"CircleCI project {owner}/{repo}: followed (set up), with environment variable CLOUDSMITH_API_KEY.",
+        "CircleCI Project Settings > Advanced: 'Pass secrets to builds from forked pull requests' off.",
+        "CircleCI Organization Settings > Contexts > opencpn-plugins-pr: project restriction includes this project.",
+        "Commit and push to a branch other than master: all builds run and the alpha is uploaded.",
+    ]
+
+
+def setup(plugin, args):
+    report = Report(plugin.name)
+    if not (plugin / "CMakeLists.txt").is_file():
+        report.skip("no CMakeLists.txt: not a plugin folder")
+        return report, None
+    if any((plugin / name).exists() for name in SD_TEMPLATE) or not (plugin / "cmake" / "PluginConfigure.cmake").exists():
+        report.skip("not on the TP template (Shipdriver template or other): this pipeline is not for it")
+        return report, None
+    if git(plugin, "rev-parse", "--git-dir") is None:
+        report.fail("not a git repository")
+        return report, None
+    origin = git(plugin, "remote", "get-url", "origin") or ""
+    if "github.com" not in origin:
+        report.skip(f"origin is not a GitHub repository: {origin or 'none'}")
+        return report, None
+    repo = re.sub(r"\.git$", "", origin.rstrip("/")).rsplit("/", 1)[-1]
+    for name in {repo, plugin.name}:
+        if name in EXCLUDED:
+            report.skip(f"excluded from the rollout: {EXCLUDED[name]}")
+            return report, None
+    # The identity must come from CMakeLists.txt before anything is copied.
+    spec = importlib.util.spec_from_file_location("tp_identity", TP / "ci" / "plugin_identity.py")
+    tp_identity = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tp_identity)
+    try:
+        variables = tp_identity.cmake_variables(plugin / "CMakeLists.txt")
+        for name in ("PACKAGE", "COMMON_NAME", "CLOUDSMITH_USER", "PROD"):
+            tp_identity.required(variables, name)
+    except ValueError as error:
+        report.fail(f"{error}; fix CMakeLists.txt first (compare it with testplugin_pi's)")
+        return report, None
+    if args.copy:
+        if git(plugin, "status", "--porcelain", "--untracked-files=no"):
+            report.fail("--copy: the plugin has uncommitted changes; commit or stash them first, "
+                        "so the template's changes can be reviewed on their own")
+            return report, None
+        if not run_tp_copy(plugin, report):
+            return report, None
+    if not (plugin / "ci" / "plugin_identity.py").is_file():
+        report.needs_copy = True
+        report.fail("ci/plugin_identity.py missing: the release pipeline is not copied yet; run with --copy")
+        return report, None
+    identity = check_identity(plugin, report)
+    check_files(plugin, report)
+    if not args.no_tests:
+        check_tests(plugin, report)
+    return report, identity
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("plugins", nargs="+", help="plugin folders; a quoted glob such as \"../*_pi\" works")
+    parser.add_argument("--copy", action="store_true", help="run tp-copy in each plugin first")
+    parser.add_argument("--no-tests", action="store_true", help="skip ci/tests and the config check (faster)")
+    args = parser.parse_args()
+
+    folders = []
+    for pattern in args.plugins:
+        matches = sorted(glob.glob(pattern)) if any(c in pattern for c in "*?[") else [pattern]
+        folders += [Path(m).resolve() for m in matches if Path(m).is_dir() and Path(m).resolve() != TP]
+    if not folders:
+        parser.error("no plugin folders found")
+    if not args.no_tests:
+        try:
+            import yaml  # noqa: F401  (ci/check-publication-config.py needs it)
+        except ImportError:
+            parser.error("PyYAML is needed for the config check: python -m pip install PyYAML "
+                         "(or use --no-tests)")
+
+    results = []
+    for plugin in folders:
+        print(f"== {plugin.name}", flush=True)
+        report, identity = setup(plugin, args)
+        print("\n".join(report.lines))
+        if identity and not report.failed:
+            print("  To do by hand:")
+            for step in manual_steps(identity):
+                print(f"    [ ] {step}")
+        results.append(report)
+        print()
+
+    print("Summary")
+    for report in results:
+        state = ("skip" if report.skipped else "FAIL" if report.failed and not report.needs_copy
+                 else "copy" if report.needs_copy else "WARN" if report.warned else "ready")
+        print(f"  {state:6} {report.name}")
+    print("  (ready: set up, do the steps by hand; copy: run with --copy; skip: not for this pipeline)")
+    if args.copy:
+        print("\nNothing was committed. In each plugin: review with git status / git diff, compare "
+              "CMakeLists.txt with testplugin_pi's, then commit (tp-add.bat adds the template files).")
+    return 1 if any(r.failed and not r.skipped for r in results) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
