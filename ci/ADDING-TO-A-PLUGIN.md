@@ -33,6 +33,8 @@ If the plugin's `cmake/` folder comes from an older template, update it from tes
 
 ## 3. Check locally
 
+The config check reads `config.yml`, so it needs PyYAML (`python -m pip install PyYAML`).
+
 ```
 python -m unittest discover -s ci/tests
 python ci/check-publication-config.py
