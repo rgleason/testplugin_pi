@@ -56,7 +56,6 @@ COPIED_DIRS = (".circleci", "ci", "cmake", "msvc", "build-deps", "buildosx", "mi
 EXCLUDED = {
     "weather_routing_pi": "has its own release pipeline (the one these scripts came from)",
     "xweather_routing_pi": "has its own release pipeline (weather_routing_pi's)",
-    "dashboard_tactics_pi": "separate case: PACKAGE and COMMON_NAME depend on TACTICS_INSTRUMENTS",
     "ocpn_draw_pi": "not Rick's plugin",
     "xgrib_pi": "not Rick's plugin",
 }
