@@ -6,9 +6,11 @@ folder given:
 
   1. Refuses plugins the pipeline is not for (Shipdriver template, no git, no
      GitHub origin) and, with --copy, a plugin with uncommitted changes.
-  2. With --copy, runs tp-copy (tp-copy.bat on Windows, tp-copy.sh elsewhere)
+  2. Checks LONG_DESCRIPTION in CMakeLists.txt for trailing whitespace, which
+     the catalogue rejects; with --copy, strips it before copying.
+  3. With --copy, runs tp-copy (tp-copy.bat on Windows, tp-copy.sh elsewhere)
      in the plugin folder, which must be next to testplugin_pi.
-  3. Checks the plugin as CircleCI will see it:
+  4. Checks the plugin as CircleCI will see it:
        - the identity from CMakeLists.txt (ci/plugin_identity.py), and the
          BETA/ALPHA repositories the alpha/beta uploads use
        - the pipeline, build scripts and CMake template files are the
@@ -17,10 +19,11 @@ folder given:
        - the opencpn-libs submodule commit is the template's or newer
          (older ones lack build fixes; update with mod-update)
        - the plugin's own copy of the tests and config check pass
-  4. Prints what is left to do by hand (Cloudsmith, CircleCI), with this
+  5. Prints what is left to do by hand (Cloudsmith, CircleCI), with this
      plugin's names filled in.
 
-Nothing is committed or pushed. Review with git diff / git status in the plugin.
+Nothing is committed or pushed (the only edit to the plugin's own files is that
+whitespace fix). Review with git diff / git status in the plugin.
 
   python tp-setup.py ../watchdog_pi                 check only
   python tp-setup.py --copy ../watchdog_pi          copy the template, then check
@@ -107,6 +110,36 @@ def crlf_scripts():
     copied = list(TP.glob("*.sh")) + [f for d in COPIED_DIRS for f in (TP / d).rglob("*.sh")]
     return sorted(f.relative_to(TP).as_posix() for f in copied
                   if f.is_file() and b"\r\n" in f.read_bytes())
+
+
+# Quoted set() values that become a line of their own in the catalogue XML
+# (<description>, cmake/in-files/plugin.xml.in). OpenCPN/plugins refuses XML
+# with trailing whitespace, so catalogue-precheck fails on it.
+XML_LINE_VALUES = re.compile(r'(set\s*\(\s*(LONG_DESCRIPTION|XML_DESCRIPTION)\s+")([^"]*)(")',
+                             re.IGNORECASE)
+TRAILING = re.compile(r"[ \t]+(?=\r?\n|$)")
+
+
+def xml_whitespace(plugin, report, fix):
+    """Trailing whitespace in the description lines of CMakeLists.txt; with fix,
+    strip it (the only change made to the plugin's CMakeLists.txt)."""
+    path = plugin / "CMakeLists.txt"
+    with open(path, encoding="utf-8", newline="") as f:
+        text = f.read()
+    bad = [m for m in XML_LINE_VALUES.finditer(text) if TRAILING.search(m[3])]
+    if not bad:
+        return
+    where = ", ".join(f"{m[2]} line {text.count(chr(10), 0, m.start()) + 1}" for m in bad)
+    if not fix:
+        report.fail(f"CMakeLists.txt: trailing whitespace in {where}; OpenCPN/plugins "
+                    "rejects the catalogue XML (catalogue-precheck fails). Remove it, or run with --copy, "
+                    "which strips it")
+        return
+    fixed = XML_LINE_VALUES.sub(lambda m: m[1] + TRAILING.sub("", m[3]) + m[4], text)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(fixed)
+    report.ok(f"CMakeLists.txt: removed trailing whitespace in {where}; "
+              "the catalogue rejects it")
 
 
 def template_files():
@@ -340,8 +373,11 @@ def setup(plugin, args):
             report.fail("--copy: the plugin has uncommitted changes; commit or stash them first, "
                         "so the template's changes can be reviewed on their own")
             return report, None
+        xml_whitespace(plugin, report, fix=True)
         if not run_tp_copy(plugin, report):
             return report, None
+    else:
+        xml_whitespace(plugin, report, fix=False)
     leftovers(plugin, report, args.remove_obsolete)
     check_opencpn_libs(plugin, report)  # tp-copy doesn't touch the submodule
     if not (plugin / "ci" / "plugin_identity.py").is_file():
