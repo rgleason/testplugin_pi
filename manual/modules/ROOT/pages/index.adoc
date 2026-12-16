@@ -1,0 +1,110 @@
+== TestPlugin Template Manual
+Rick Gleason 2026-05-15
+
+=== Introduction
+
+==== Links
+
+  * Source: https://github.com/jongough/testplugin_pi 
+  * Mirror: https://github.com/rgleason/testplugin_pi +
+  * Download: https://opencpn.org/OpenCPN/plugins/testplugin.html +
+  * Forum:  https://www.cruisersforum.com/forums/f134/testplugin-plugin-template-300244.html#post4073908 +
+
+==== Purpose
+This plugin template is a starting point to quickly create new plugins with the necessary structure and files for deployment and publishing new plugins to the OpenCPN plugin system. The template is intended for developers who are familiar with C++ and the OpenCPN plugin development process. It is also a working plugin used as a testbed for Ocpn_draw features and attributes.  
+
+==== Overview
+
+1. https://opencpn-manuals.github.io/main/ocpn-dev-manual/0.1/pm-tp-system-structure.html[Plugin System Structure]
+2. https://opencpn-manuals.github.io/main/ocpn-dev-manual/0.1/pm-overview-deployment.html[Plugin Deployment Overview]
+
+image:PI-flow.png[200]
+
+Testplugin is a build system template which can be applied to any OpenCPN plugin. The template provides:
+
+* CMakeLists.txt configures and defines the build process. The other template files do not need to be changed to produce a working plugin.
+* Local builds of tarballs which can be used by the Import Plugin Tarball" installer for testing and development.
+* CircleCI creation of tarballs and metadata for deployment to Cloudsmith and the OpenCPN plugin catalog. 
+* Cloudsmith repository for uploaded tarballs and metadata from CircleCI.
+* Generation of XML metadata with correct download urls and tarball checksum
+* Support for publishing (PRs) to the "opencpn/plugins" project, which is the Plugin Catalog, by committing metadata into git.
+* Simple, script-based template updates.
+
+
+
+==== Typical Managed Plugin Process for the User
+
+A managed plugin becomes available to an OpenCPN user in the Toolbar Options > Plugins dialog, or menu, where a number of plugins are available for users to select and install.
+
+The plugin dialog is populated from a Plugin catalog generated from metadata files created during the build process. The metadata files contain information about the plugin such as name, version, platform, and download URL for the compiled plugin. When a user clicks to install a plugin, OpenCPN downloads the compiled plugin tarball from the URL specified in the metadata and installs it. 
+
+====  Plugin Code Flow
+
+. Source code is stored and eventually tagged and released on Github
+. As soon as a change is committed a number of builder services build the code for around 10-20 platforms.
+. The compiled plugins are stored on cloudsmith where they have a url which can be used to download them.
+. The builds also produce metadata files with plugin data such as name, platform, various info and the download URL.
+. The metadata files are used to create a Plugin Catalog. This catalog is the underpinning for the list of plugins in the OpenCPN plugin dialog.
+
+==== Background
+
+Alec Leamas is the main architect of the "Managed Plugin System" within OpenCPN. The reference documentation is available https://github.com/leamas/OpenCPN/wiki[here].
+
+The https://opencpn-manuals.github.io/main/ocpn-dev-manual/0.1/pm-overview-deployment.html[OpenCPN Developers Manual] has extensive general documentation for managed plugins. It also describes the two alternative template systems Testplugin (TP) and Shipdriver (SD). This document provides more info on the Testplugin setup and workflow.
+
+A managed plugin will often start as a `legacy' plugin that installs locally on the developers machine. Jon Gough has provided scripts to build a managed version of the plugin for OpenCPN. The legacy plugin is the starting point and the purpose of this guide is to describe the steps involved to simplify the workflow for distribution.
+
+This workflow is not limited to legacy plugins, it can basically be applied to any plugin.
+
+Jon Gough created the https://github.com/jongough/testplugin_pi[Testplugin template].  Rick Gleason, a colleague, who maintains and publishes about 20 plugins developed by Sean DePagnier and others, has tested the template and produced this guide to assist developers in making a managed plugin. Please report any errors or omissions using the issues tab of this GitHub repository.
+
+==== Outline
+. Opensource Cloud Service Accounts
+.. Github Account and Repository Setup
+.. Cloudsmith Account and Deployment Setup
+.. CircleCI Account, Github App and Pipelines Setup
+. Template Installation
+.. CMakeLists.txt Configuration
+.. TP-Copy Script
+. Build Locally and Test
+. Build with CircleCI and Test
+.. Alpha, Beta and Prod CircleCI Workflows
+. Deploy to Cloudsmith
+. Push Cloudsmith Metadata to Plugin Catalog
+
+== Testplugin Development Manual
+
+https://opencpn-manuals.github.io/main/ocpn-dev-manual/0.1/pm-tp-template.html[Current Testplugin Manual]  
+
+
+=== Cloud Services
+
+1. https://github.com/jongough/testplugin_pi[Github Plugin Repository] Example repo using TestPlugin Template
+2. https://opencpn-manuals.github.io/main/ocpn-dev-manual/0.1/pm-overview-prereq-services.html[Cloud Services]  Register for free opensource accounts used in the process Github, CircleCI and Cloudsmith.
+3. https://opencpn-manuals.github.io/main/ocpn-dev-manual/0.1/pm-overview-prereq-other.html[Cloudsmith Deployment Setup]  Save your CLOUDSMITH_API_Key for use in CircleCI.
+4. https://opencpn-manuals.github.io/main/ocpn-dev-manual/0.1/pm-tp-dev-setup.html#_circleci_build_account[CircleCI  Account] Add your CLOUDSMITH_API_KEY to your CircleCI project under Environmental Variables.
+5. CircleCI  "Github App" Pipelines do NOT require a GIT_REPO Environmental Variable. This is handled internally by the app.
+6. https://github.com/OpenCPN/plugins/issues/1369#issuecomment-4451442912[Setup of CircleCI "Github App" and Pipelines and Triggers.]
+7. Delete any old Oauth or SSH Pipelines as builds will fail trying to run SSH checkout. See item above.
+8. After installing Circleci "Github App" many Github settings are automatically set.  From Github > [plugin_pi] > Settings > Left menu Integrations - Github Apps selection. Choose "Configure"  "CircleCI Github App" to  see that  "Permissions" are already configured:
+- Read access to metadata -  for branch names, SHAs and PRs. 
+- Read and write access to code, commit statuses, issues, and pull requests - for Communication of build conditions, and to files located at .circleci/config.yml to literally run the pipeline.
+- Under Repository access  select All repositories or Only select repositories.
+To see the status of CircleCI workflows under the Pull Request Checks tab in the GitHub UI. With checks enabled, users will now be able to go to the Checks tab in GitHub to view the full hierarchy and status of CircleCI builds. 
+
+=== Using the CircleCI  "GitHub App" - The modern solution.
+
+1. Tokens are issued correctly
+2. Github settings are automatically set.
+3. CircleCI downloads of the git repo will use https:// instead of SSH git@github.com
+4. CircleCI can clone your repo without any extra variables
+5. It is safe to remove:  Any SSH key setup, any deploy keys, the circleci GIT_REPO key,  any manual git clone https://github.com/... stepsReview https://opencpn-manuals.github.io/main/ocpn-dev-manual/0.1/pm-overview-prereq-services.html#_authorization_keys[Authorization Keys] 
+
+Get your CLOUDSMITH_API_KEY and enter it into CircleCI so that deployment of files to Cloudsmith will succeed.
+https://opencpn-manuals.github.io/main/ocpn-dev-manual/0.1/pm-tp-dev-setup.html#_cloudsmith_api_key_generation_and_use[CLOUDSMITH_API_KEY Generation and Use]
+
+In CircleCI under your project plugin, set the https://opencpn-manuals.github.io/main/AlternativeWorkflow/InstallConfigure/Builders/CircleCI.html#_environment_variables[Environment Variables] 
+
+https://github.com/OpenCPN/plugins/issues/1369#issuecomment-4451442912[Setup of CircleCI "Github App" and Pipelines and Triggers.]
+
+

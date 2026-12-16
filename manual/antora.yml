@@ -1,0 +1,5 @@
+name: testplugin
+title: Testplugin
+version: ~
+nav:
+  - modules/ROOT/nav.adoc

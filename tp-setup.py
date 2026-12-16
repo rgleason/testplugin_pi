@@ -9,7 +9,12 @@ folder given:
   2. Checks LONG_DESCRIPTION in CMakeLists.txt for trailing whitespace, which
      the catalogue rejects; with --copy, strips it before copying.
   3. With --copy, runs tp-copy (tp-copy.bat on Windows, tp-copy.sh elsewhere)
-     in the plugin folder, which must be next to testplugin_pi.
+     in the plugin folder, which must be next to testplugin_pi. --armhf yes
+     adds build jobs the template dropped to the plugin's config.yml: Debian
+     armhf (12, 13), Android armhf, Ubuntu 22.04 and Flatpak 22.08; --armhf no
+     leaves them out. --android no leaves out the Android builds, for a plugin
+     that doesn't work there (plots_pi). Without these options, a plugin already
+     on this pipeline keeps the jobs it has.
   4. Checks the plugin as CircleCI will see it:
        - the identity from CMakeLists.txt (ci/plugin_identity.py), and the
          BETA/ALPHA repositories the alpha/beta uploads use
@@ -27,6 +32,7 @@ whitespace fix). Review with git diff / git status in the plugin.
 
   python tp-setup.py ../watchdog_pi                 check only
   python tp-setup.py --copy ../watchdog_pi          copy the template, then check
+  python tp-setup.py --copy --armhf yes ../pypilot_pi   the same, with the armhf jobs
   python tp-setup.py "../*_pi"                      check several (quoted glob)
 """
 import argparse
@@ -142,6 +148,183 @@ def xml_whitespace(plugin, report, fix):
               "the catalogue rejects it")
 
 
+# --armhf yes: build jobs the template dropped, for plugins used on 32-bit Raspberry
+# Pi and older systems. They are written into the plugin's .circleci/config.yml,
+# which stays its only list of build jobs. Debian 11 is not among them: packages its
+# builds need are gone from the Debian servers, and one failed build blocks a release.
+ARMHF_COMMENT = """\
+#   build-debian-armhf-<release>               release: bookworm trixie
+#   build-ubuntu-x86_64-jammy
+#
+# Added to the TP template's jobs by tp-setup.py --armhf yes: the armhf jobs,
+# build-ubuntu-x86_64-jammy and Flatpak 22.08.
+"""
+ARMHF_ANDROID_JOB = """\
+    build-android-armhf:
+        docker:
+        - image: cimg/android:2022.12-ndk
+        resource_class: large
+        environment:
+            OCPN_TARGET: android-armhf
+            DEPLOY_USE_ORB: true
+            INSTALL_PYTHON: true
+        steps:
+        - skip-unless-selected
+        - checkout
+        - run: chmod a+x ci/*.sh
+        - run: bash ci/circleci-build-android-armhf.sh
+        - deploy-code
+"""
+ARMHF_LINUX_JOBS = """\
+    # 32-bit Raspberry Pi OS / Debian.
+    build-debian-armhf:
+        parameters:
+            release: {type: string}
+        machine:
+            image: ubuntu-2204:current
+            resource_class: arm.medium
+        environment:
+            OCPN_TARGET: << parameters.release >>-armhf
+            DOCKER_IMAGE: arm32v7/debian:<< parameters.release >>
+            BUILD_FLAGS: -j3
+            BUILD_ENV: debian
+            BUILD_GTK3: true
+            WX_VER: 32
+            DEPLOY_USE_ORB: true
+        steps:
+        - skip-unless-selected
+        - checkout
+        - run: chmod a+x ci/*.sh
+        - run:
+            command: ci/circleci-build-ubuntu-docker.sh
+            no_output_timeout: 30m
+        - deploy-code
+    build-ubuntu-x86_64-jammy:
+        docker:
+        - image: cimg/base:edge-22.04
+        environment:
+            OCPN_TARGET: jammy
+            BUILD_ENV: ubuntu
+            BUILD_GTK3: true
+            WX_VER: 32
+            DEPLOY_USE_ORB: true
+        steps:
+        - skip-unless-selected
+        - checkout
+        - run:
+            name: "Update apt sources"
+            command: |
+              echo "deb-src http://us.archive.ubuntu.com/ubuntu/ jammy main" | sudo tee -a /etc/apt/sources.list
+              echo "deb-src http://us.archive.ubuntu.com/ubuntu/ jammy-updates main" | sudo tee -a /etc/apt/sources.list
+              echo "deb [trusted=yes] https://ppa.launchpadcontent.net/opencpn/opencpn/ubuntu/ jammy main" | sudo tee -a /etc/apt/sources.list
+        - run: chmod a+x ci/*.sh
+        - run: ci/circleci-build-debian.sh
+        - deploy-code
+"""
+
+
+def add_armhf_jobs(text):
+    """The template's config.yml (LF line endings) with the --armhf yes jobs added to
+    every workflow. Raises ValueError when the template no longer has the expected
+    form, so a half-edited config.yml is never written."""
+    def edit(pattern, replacement, count):
+        nonlocal text
+        text, found = re.subn(pattern, replacement, text, flags=re.MULTILINE)
+        if found != count:
+            raise ValueError(f"--armhf: expected {count} of /{pattern}/ in testplugin_pi's config.yml, "
+                             f"found {found}; update add_armhf_jobs in tp-setup.py")
+    # The comment at the top that lists the jobs.
+    edit(r"^#   build-android-arm64$", "#   build-android-arm64, build-android-armhf", 1)
+    edit(r"sdk: 24\.08 ", "sdk: 22.08 24.08 ", 1)
+    edit(r"^(# +release: bookworm trixie forky\n)", lambda m: m[1] + ARMHF_COMMENT, 1)
+    # The workflows: alpha, release and beta have filters, "selected" has none.
+    edit(r'sdk: \["24\.08", ', 'sdk: ["22.08", "24.08", ', 8)
+    edit(r"^( +- )build-android-arm64:\n( +<<: \*\S+-filters\n)",
+         lambda m: m[0] + f"{m[1]}build-android-armhf:\n{m[2]}", 3)
+    edit(r"^( +- )build-android-arm64\n", lambda m: m[0] + f"{m[1]}build-android-armhf\n", 3)
+    edit(r"^( +- )build-debian-arm64:\n( +)name: .*\n +matrix: .*\n( +<<: \*\S+-filters\n)?",
+         lambda m: m[0] + f"{m[1]}build-debian-armhf:\n"
+                          f"{m[2]}name: build-debian-armhf-<< matrix.release >>\n"
+                          f"{m[2]}matrix: {{parameters: {{release: [bookworm, trixie]}}}}\n{m[3] or ''}"
+                          f"{m[1]}build-ubuntu-x86_64-jammy" + (f":\n{m[3]}" if m[3] else "\n"), 4)
+    edit(r"^( +- )build-debian-arm64\n",
+         lambda m: m[0] + f"{m[1]}build-debian-armhf\n{m[1]}build-ubuntu-x86_64-jammy\n", 2)
+    # The jobs themselves.
+    edit(r"^    build-macos-universal:\n", lambda m: ARMHF_ANDROID_JOB + m[0], 1)
+    return text.rstrip("\n") + "\n" + ARMHF_LINUX_JOBS
+
+
+def remove_android_jobs(text):
+    """config.yml (LF line endings) without its Android jobs, in every workflow. Raises
+    ValueError when one is left, so a half-edited config.yml is never written."""
+    note = "# No Android builds (tp-setup.py --android no).\n"
+    text, found = re.subn(r"^#   build-android-.*\n", note, text, flags=re.MULTILINE)
+    # Workflow entries, with or without options, and names in "requires" lists.
+    text = re.sub(r"^( +)- build-android-[\w-]+(?::\n(?:\1 +\S.*\n)+|\n)", "", text, flags=re.MULTILINE)
+    # The jobs themselves: up to the next line indented as little as the job's name.
+    text = re.sub(r"^    build-android-[\w-]+:\n(?:(?: {5,}.*)?\n)+", "", text, flags=re.MULTILINE)
+    if found != 1 or "build-android-" in text:
+        raise ValueError("--android no: testplugin_pi's config.yml no longer has the expected form; "
+                         "update remove_android_jobs in tp-setup.py")
+    return text
+
+
+def template_config(armhf, android):
+    text = (TP / ".circleci" / "config.yml").read_bytes().decode("utf-8").replace("\r\n", "\n")
+    if armhf:
+        text = add_armhf_jobs(text)
+    return text if android else remove_android_jobs(text)
+
+
+def jobs_text(armhf, android):
+    return f"{'with' if armhf else 'without'} the armhf jobs, {'with' if android else 'without'} Android"
+
+
+def same_config(a, b):
+    """The same configuration, whatever the comments and line endings."""
+    def lines(text):
+        return [line.rstrip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    return lines(a) == lines(b)
+
+
+def committed_config(plugin):
+    result = subprocess.run(["git", "show", "HEAD:.circleci/config.yml"], cwd=plugin, capture_output=True)
+    return result.stdout.decode("utf-8", "replace") if result.returncode == 0 else ""
+
+
+def wants_armhf(plugin, report, args):
+    """--armhf, or without it what the plugin has now."""
+    if args.armhf:
+        return args.armhf == "yes"
+    committed = committed_config(plugin)
+    if "skip-unless-selected" in committed:     # already on this pipeline
+        return bool(re.search(r"^    build-debian-armhf:", committed, re.MULTILINE))
+    if re.search(r"^\s*- build-[\w-]*armhf", committed, re.MULTILINE):
+        report.warn("the plugin's committed config.yml builds armhf (32-bit Raspberry Pi), which the template "
+                    "does not: use --armhf yes to keep those builds, --armhf no to drop them")
+    return False
+
+
+def wants_android(plugin, args):
+    """--android, or without it what the plugin has now (yes, if not on this pipeline yet)."""
+    if args.android:
+        return args.android == "yes"
+    committed = committed_config(plugin)
+    return "skip-unless-selected" not in committed or bool(
+        re.search(r"^    build-android-", committed, re.MULTILINE))
+
+
+def write_config(plugin, report, armhf, android):
+    path = plugin / ".circleci" / "config.yml"
+    crlf = b"\r\n" in path.read_bytes()
+    text = template_config(armhf, android)
+    path.write_bytes((text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
+    if armhf:
+        report.ok("config.yml: added the armhf, Ubuntu 22.04 and Flatpak 22.08 build jobs (--armhf)")
+    if not android:
+        report.ok("config.yml: left out the Android build jobs (--android)")
+
+
 def template_files():
     out = run(["git", "ls-files", *TEMPLATE_DIRS], TP).stdout.split()
     return [f for f in out if f not in NOT_TEMPLATE and not f.endswith((".bak", ".old"))]
@@ -231,7 +414,7 @@ def check_opencpn_libs(plugin, report):
                     "(a fork or another branch); check it has the template's build fixes, or run mod-update")
 
 
-def check_files(plugin, report):
+def check_files(plugin, report, armhf, android):
     missing, differ = [], []
     for name in template_files():
         target = plugin / name
@@ -252,9 +435,17 @@ def check_files(plugin, report):
     if not config.is_file():
         report.fail(".circleci/config.yml missing")
         return
-    if not same_text(TP / ".circleci" / "config.yml", config):
-        report.warn(".circleci/config.yml differs from testplugin_pi's (fine if build jobs were dropped on purpose)")
     text = config.read_text(encoding="utf-8")
+    variants = [(a, b) for a in (True, False) for b in (True, False)]
+    has = next((v for v in variants if same_config(text, template_config(*v))), None)
+    if has == (armhf, android):
+        report.ok(f"config.yml is testplugin_pi's, {jobs_text(armhf, android)}")
+    elif has:
+        report.needs_copy = True
+        report.fail(f"config.yml is {jobs_text(*has)}; for the one {jobs_text(armhf, android)}, run with --copy "
+                    f"--armhf {'yes' if armhf else 'no'} --android {'yes' if android else 'no'}")
+    else:
+        report.warn(".circleci/config.yml differs from testplugin_pi's (fine if build jobs were changed on purpose)")
     scripts = sorted({s.replace("\\", "/") for s in re.findall(r"ci[\\/][\w.-]+\.(?:sh|bat|py)", text)})
     absent = [s for s in scripts if not (plugin / s).is_file()]
     if absent:
@@ -266,7 +457,7 @@ def check_files(plugin, report):
         report.ok(f"catalogue PR fork: {fork[1]}")
 
 
-def leftovers(plugin, report, remove):
+def leftovers(plugin, report, remove, armhf, android):
     """List files tp-copy leaves behind; with remove, delete the OBSOLETE ones.
     Nothing else is ever deleted: files the template lacks are often the plugin's own."""
     tracked = set((git(plugin, "ls-files") or "").splitlines())
@@ -293,10 +484,10 @@ def leftovers(plugin, report, remove):
             report.note(f"  ... and {len(extra) - 15} more (git ls-files, compared with testplugin_pi)")
 
     # The committed config.yml may run the plugin's own jobs, which the template's would drop.
-    committed = run(["git", "show", "HEAD:.circleci/config.yml"], plugin).stdout
+    committed = committed_config(plugin)
     def refs(text):
         return {m.replace("\\", "/") for m in re.findall(r"(?<![\w-])ci[\\/][\w.-]+", text)}
-    template_refs = refs((TP / ".circleci" / "config.yml").read_text(encoding="utf-8"))
+    template_refs = refs(template_config(armhf, android))
     used = sorted(r for r in refs(committed) - template_refs
                   if any(f == r or f.startswith(r + "/") for f in tracked))
     own = [r for r in used if not (TP / r).exists()]
@@ -368,6 +559,8 @@ def setup(plugin, args):
     except ValueError as error:
         report.fail(f"{error}; fix CMakeLists.txt first (compare it with testplugin_pi's)")
         return report, None
+    armhf = wants_armhf(plugin, report, args)
+    android = wants_android(plugin, args)
     if args.copy:
         if git(plugin, "status", "--porcelain", "--untracked-files=no"):
             report.fail("--copy: the plugin has uncommitted changes; commit or stash them first, "
@@ -376,16 +569,18 @@ def setup(plugin, args):
         xml_whitespace(plugin, report, fix=True)
         if not run_tp_copy(plugin, report):
             return report, None
+        if armhf or not android:
+            write_config(plugin, report, armhf, android)
     else:
         xml_whitespace(plugin, report, fix=False)
-    leftovers(plugin, report, args.remove_obsolete)
+    leftovers(plugin, report, args.remove_obsolete, armhf, android)
     check_opencpn_libs(plugin, report)  # tp-copy doesn't touch the submodule
     if not (plugin / "ci" / "plugin_identity.py").is_file():
         report.needs_copy = True
         report.fail("ci/plugin_identity.py missing: the release pipeline is not copied yet; run with --copy")
         return report, None
     identity = check_identity(plugin, report)
-    check_files(plugin, report)
+    check_files(plugin, report, armhf, android)
     if not args.no_tests:
         check_tests(plugin, report)
     return report, identity
@@ -395,10 +590,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("plugins", nargs="+", help="plugin folders; a quoted glob such as \"../*_pi\" works")
     parser.add_argument("--copy", action="store_true", help="run tp-copy in each plugin first")
+    parser.add_argument("--armhf", choices=("yes", "no"),
+                        help="yes: also build Debian armhf (12, 13), Android armhf, Ubuntu 22.04 and Flatpak 22.08; "
+                             "no: don't (default: as the plugin has it)")
+    parser.add_argument("--android", choices=("yes", "no"),
+                        help="no: leave out the Android builds (default: as the plugin has it, else yes)")
     parser.add_argument("--remove-obsolete", action="store_true",
                         help="remove the root files the template dropped (" + ", ".join(OBSOLETE) + ") with git rm")
     parser.add_argument("--no-tests", action="store_true", help="skip ci/tests and the config check (faster)")
     args = parser.parse_args()
+    try:
+        template_config(True, False)
+    except ValueError as error:
+        parser.error(str(error))
 
     folders = []
     for pattern in args.plugins:
