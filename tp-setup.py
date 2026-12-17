@@ -11,10 +11,11 @@ folder given:
   3. With --copy, runs tp-copy (tp-copy.bat on Windows, tp-copy.sh elsewhere)
      in the plugin folder, which must be next to testplugin_pi. --armhf yes
      adds build jobs the template dropped to the plugin's config.yml: Debian
-     armhf (12, 13), Android armhf, Ubuntu 22.04 and Flatpak 22.08; --armhf no
-     leaves them out. --android no leaves out the Android builds, for a plugin
-     that doesn't work there (plots_pi). Without these options, a plugin already
-     on this pipeline keeps the jobs it has.
+     armhf (12, 13), Ubuntu 22.04 and Flatpak 22.08; --armhf no leaves them out.
+     Android is built for arm64 only. --android no leaves it out, for a plugin
+     that doesn't work there; its next release also removes its old Android
+     entries from the catalogue. Without these options, a plugin already on this
+     pipeline keeps the jobs it has.
   4. Checks the plugin as CircleCI will see it:
        - the identity from CMakeLists.txt (ci/plugin_identity.py), and the
          BETA/ALPHA repositories the alpha/beta uploads use
@@ -159,22 +160,6 @@ ARMHF_COMMENT = """\
 # Added to the TP template's jobs by tp-setup.py --armhf yes: the armhf jobs,
 # build-ubuntu-x86_64-jammy and Flatpak 22.08.
 """
-ARMHF_ANDROID_JOB = """\
-    build-android-armhf:
-        docker:
-        - image: cimg/android:2022.12-ndk
-        resource_class: large
-        environment:
-            OCPN_TARGET: android-armhf
-            DEPLOY_USE_ORB: true
-            INSTALL_PYTHON: true
-        steps:
-        - skip-unless-selected
-        - checkout
-        - run: chmod a+x ci/*.sh
-        - run: bash ci/circleci-build-android-armhf.sh
-        - deploy-code
-"""
 ARMHF_LINUX_JOBS = """\
     # 32-bit Raspberry Pi OS / Debian.
     build-debian-armhf:
@@ -234,14 +219,10 @@ def add_armhf_jobs(text):
             raise ValueError(f"--armhf: expected {count} of /{pattern}/ in testplugin_pi's config.yml, "
                              f"found {found}; update add_armhf_jobs in tp-setup.py")
     # The comment at the top that lists the jobs.
-    edit(r"^#   build-android-arm64$", "#   build-android-arm64, build-android-armhf", 1)
     edit(r"sdk: 24\.08 ", "sdk: 22.08 24.08 ", 1)
     edit(r"^(# +release: bookworm trixie forky\n)", lambda m: m[1] + ARMHF_COMMENT, 1)
     # The workflows: alpha, release and beta have filters, "selected" has none.
     edit(r'sdk: \["24\.08", ', 'sdk: ["22.08", "24.08", ', 8)
-    edit(r"^( +- )build-android-arm64:\n( +<<: \*\S+-filters\n)",
-         lambda m: m[0] + f"{m[1]}build-android-armhf:\n{m[2]}", 3)
-    edit(r"^( +- )build-android-arm64\n", lambda m: m[0] + f"{m[1]}build-android-armhf\n", 3)
     edit(r"^( +- )build-debian-arm64:\n( +)name: .*\n +matrix: .*\n( +<<: \*\S+-filters\n)?",
          lambda m: m[0] + f"{m[1]}build-debian-armhf:\n"
                           f"{m[2]}name: build-debian-armhf-<< matrix.release >>\n"
@@ -250,7 +231,6 @@ def add_armhf_jobs(text):
     edit(r"^( +- )build-debian-arm64\n",
          lambda m: m[0] + f"{m[1]}build-debian-armhf\n{m[1]}build-ubuntu-x86_64-jammy\n", 2)
     # The jobs themselves.
-    edit(r"^    build-macos-universal:\n", lambda m: ARMHF_ANDROID_JOB + m[0], 1)
     return text.rstrip("\n") + "\n" + ARMHF_LINUX_JOBS
 
 
@@ -591,10 +571,11 @@ def main():
     parser.add_argument("plugins", nargs="+", help="plugin folders; a quoted glob such as \"../*_pi\" works")
     parser.add_argument("--copy", action="store_true", help="run tp-copy in each plugin first")
     parser.add_argument("--armhf", choices=("yes", "no"),
-                        help="yes: also build Debian armhf (12, 13), Android armhf, Ubuntu 22.04 and Flatpak 22.08; "
+                        help="yes: also build Debian armhf (12, 13), Ubuntu 22.04 and Flatpak 22.08; "
                              "no: don't (default: as the plugin has it)")
     parser.add_argument("--android", choices=("yes", "no"),
-                        help="no: leave out the Android builds (default: as the plugin has it, else yes)")
+                        help="yes: build Android arm64; no: don't, and the next release removes the plugin's Android "
+                             "entries from the catalogue (default: as the plugin has it, else yes)")
     parser.add_argument("--remove-obsolete", action="store_true",
                         help="remove the root files the template dropped (" + ", ".join(OBSOLETE) + ") with git rm")
     parser.add_argument("--no-tests", action="store_true", help="skip ci/tests and the config check (faster)")
