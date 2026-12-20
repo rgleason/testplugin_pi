@@ -233,6 +233,10 @@ public:
     void    appendOSDirSlash(wxString* pString);
 
     tpicons *m_ptpicons;
+#ifdef __OCPN__ANDROID__
+    // The Plugins-list icon, built by OpenCPN: see testplugin_pi.cpp
+    wxBitmap m_panelBitmap;
+#endif
     tpControlDialogImpl    *m_tpControlDialogImpl;
 
     bool    eventsEnabled;
