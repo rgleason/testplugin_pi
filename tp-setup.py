@@ -22,6 +22,9 @@ folder given:
        - the pipeline, build scripts and CMake template files are the
          template's (a difference means: run again with --copy)
        - every ci/ script .circleci/config.yml runs exists
+       - the catalogue PR goes through the plugins fork of whoever owns the
+         CircleCI project, so the release also works in the author's repository
+       - git checks out .bat files with CRLF (.gitattributes)
        - the opencpn-libs submodule commit is the template's or newer
          (older ones lack build fixes; update with mod-update)
        - the plugin's own copy of the tests and config check pass
@@ -59,7 +62,8 @@ NOT_TEMPLATE = {"ci/extras/extra_libs.txt", "ci/extras/README.txt", ".circleci/c
 SD_TEMPLATE = ("Plugin.cmake",)
 # Root files the template dropped; --remove-obsolete removes exactly these.
 OBSOLETE = (".travis.yml", "appveyor.yml", "bld.bat", "compile.bat", "make-new-plugin.sh", "submod-up.bat",
-            "update_submodule_branch.sh")  # replaced by mod-update.sh
+            "update_submodule_branch.sh",  # replaced by mod-update.sh
+            "bldwin-3264.bat")  # replaced by bldwin.bat and bldwin64.bat
 # Folders tp-copy fills from the template; other files in them are listed for review.
 COPIED_DIRS = (".circleci", "ci", "cmake", "msvc", "build-deps", "buildosx", "mingw")
 # Plugins on the TP template that do not get this pipeline (GitHub repository name).
@@ -394,6 +398,41 @@ def check_opencpn_libs(plugin, report):
                     "(a fork or another branch); check it has the template's build fixes, or run mod-update")
 
 
+def github_owner(plugin, remote):
+    match = re.search(r"github\.com[:/]+([^/\s]+)/", git(plugin, "remote", "get-url", remote) or "")
+    return match[1] if match else None
+
+
+def check_catalogue_fork(plugin, report, text):
+    """The fork the catalogue PR is pushed to. A fixed one only works for its owner:
+    merged into the author's repository, their release would upload to Cloudsmith and
+    then fail with "Token cannot push to ..."."""
+    setting = re.search(r"^ +catalogue_fork:\n(?: +#.*\n| +type:.*\n)* +default:[ \t]*(\S*)", text, re.MULTILINE)
+    if not setting:
+        return
+    fork = setting[1].strip("\"'")
+    if fork:
+        report.warn(f"catalogue PR fork is fixed to {fork}: after a PR to the plugin's author, the author's "
+                    "releases fail at catalogue-pr-auto; run with --copy (the template uses "
+                    "<CircleCI project owner>/plugins)")
+    elif "CIRCLE_PROJECT_USERNAME/plugins" not in text:
+        report.fail("config.yml: catalogue_fork is empty, but the push step does not fall back to "
+                    "$CIRCLE_PROJECT_USERNAME/plugins; run with --copy")
+    else:
+        report.ok(f"catalogue PR fork: {github_owner(plugin, 'origin')}/plugins (the CircleCI project owner's)")
+
+
+def check_bat_line_endings(plugin, report):
+    """cmd misreads LF-only batch files in a UTF-8 console. tp-copy keeps a plugin's
+    own .gitattributes, so the rule may have to be added by hand."""
+    if (git(plugin, "check-attr", "eol", "--", "bldwin.bat") or "").endswith(": crlf"):
+        report.ok(".gitattributes: .bat files are checked out with CRLF")
+    elif (plugin / ".gitattributes").exists():
+        report.warn('.gitattributes has no rule for .bat files; add the line "*.bat text eol=crlf"')
+    else:
+        report.warn(".gitattributes missing (.bat files need CRLF line endings); run with --copy")
+
+
 def check_files(plugin, report, armhf, android):
     missing, differ = [], []
     for name in template_files():
@@ -432,9 +471,7 @@ def check_files(plugin, report, armhf, android):
         report.fail("config.yml runs scripts that are missing: " + ", ".join(absent))
     else:
         report.ok(f"all {len(scripts)} ci/ scripts config.yml runs are present")
-    fork = re.search(r"catalogue_fork:.*?default:\s*(\S+)", text, re.S)
-    if fork:
-        report.ok(f"catalogue PR fork: {fork[1]}")
+    check_catalogue_fork(plugin, report, text)
 
 
 def leftovers(plugin, report, remove, armhf, android):
@@ -495,17 +532,24 @@ def check_tests(plugin, report):
         report.ok(f"ci/tests pass ({summary[-1][4:] if summary else 'ok'})")
 
 
-def manual_steps(identity):
+def manual_steps(identity, author):
     owner, repo = identity["source"].rstrip("/").rsplit("/", 2)[-2:]
     alpha, beta, prod = identity["repositories"]
-    return [
+    steps = [
         f"Cloudsmith: repositories {alpha}, {beta} and {prod} exist; "
         f"the CLOUDSMITH_API_KEY account can write to them.",
         f"CircleCI project {owner}/{repo}: followed (set up), with environment variable CLOUDSMITH_API_KEY.",
         "CircleCI Project Settings > Advanced: 'Pass secrets to builds from forked pull requests' off.",
-        "CircleCI Organization Settings > Contexts > opencpn-plugins-pr: project restriction includes this project.",
+        "CircleCI Organization Settings > Contexts > opencpn-plugins-pr: project restriction includes this project; "
+        f"its CATALOGUE_GITHUB_TOKEN can push to {owner}/plugins, a fork of OpenCPN/plugins.",
         "Commit and push to a branch other than master: all builds run and the alpha is uploaded.",
     ]
+    if author and author.lower() != owner.lower():
+        steps.append(f"If {author} (remote upstream) will also release this pipeline after a PR, {author} needs: "
+                     f"a fork {author}/plugins of OpenCPN/plugins; a CircleCI context opencpn-plugins-pr with a "
+                     f"CATALOGUE_GITHUB_TOKEN that can push to it; and a CLOUDSMITH_API_KEY that can write to "
+                     f"{alpha}, {beta} and {prod}.")
+    return steps
 
 
 def setup(plugin, args):
@@ -555,6 +599,7 @@ def setup(plugin, args):
         xml_whitespace(plugin, report, fix=False)
     leftovers(plugin, report, args.remove_obsolete, armhf, android)
     check_opencpn_libs(plugin, report)  # tp-copy doesn't touch the submodule
+    check_bat_line_endings(plugin, report)
     if not (plugin / "ci" / "plugin_identity.py").is_file():
         report.needs_copy = True
         report.fail("ci/plugin_identity.py missing: the release pipeline is not copied yet; run with --copy")
@@ -615,7 +660,7 @@ def main():
         print("\n".join(report.lines))
         if identity and not report.failed:
             print("  To do by hand:")
-            for step in manual_steps(identity):
+            for step in manual_steps(identity, github_owner(plugin, "upstream")):
                 print(f"    [ ] {step}")
         results.append(report)
         print()
