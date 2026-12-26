@@ -29,12 +29,14 @@ echo .
 xcopy ..\testplugin_pi\.clang-format .\ /v /y
 xcopy ..\testplugin_pi\.cmake-format.yaml .\ /v /y
 xcopy ..\testplugin_pi\.editorconfig .\ /v /y
+REM Keep a plugin's own .gitattributes
+if not exist .\.gitattributes xcopy ..\testplugin_pi\.gitattributes .\ /v /y
 xcopy ..\testplugin_pi\.gitignore .\ /v /y
 xcopy ..\testplugin_pi\build-local-package-example.sh .\ /v /y
 xcopy ..\testplugin_pi\bldwin.bat .\ /v /y
 xcopy ..\testplugin_pi\bldwin.sh .\ /v /y
 xcopy ..\testplugin_pi\bldwin64.bat .\ /v /y
-xcopy ..\testplugin_pi\bldwin-3264.bat .\ /v /y
+xcopy ..\testplugin_pi\bldwin64.sh .\ /v /y
 xcopy ..\testplugin_pi\mod-add-new.bat .\ /v /y
 xcopy ..\testplugin_pi\mod-add-new.sh .\ /v /y
 xcopy ..\testplugin_pi\mod-rm+add.bat .\ /v /y

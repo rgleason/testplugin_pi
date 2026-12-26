@@ -9,13 +9,13 @@
 echo "Start script to copy Template Folders"
 read -p "Press [Enter] to continue..."
 echo "."
+mkdir -p ./.circleci ./build-deps ./buildosx ./ci/extras ./ci/tests ./ci/catalogue ./cmake ./mingw ./msvc
 cp -r ../testplugin_pi/.circleci/* ./.circleci/
 cp -r ../testplugin_pi/build-deps/* ./build-deps/
 cp -r ../testplugin_pi/buildosx/* ./buildosx/
 cp ../testplugin_pi/ci/* ./ci/
 cp ../testplugin_pi/ci/extras/circleci-build-flatpak_extra_libs.txt ./ci/extras/
 # Release pipeline (ci/ADDING-TO-A-PLUGIN.md): its tests and the pinned catalogue schema
-mkdir -p ./ci/tests ./ci/catalogue
 cp -r ../testplugin_pi/ci/tests/* ./ci/tests/
 cp -r ../testplugin_pi/ci/catalogue/* ./ci/catalogue/
 # The plugin's identity now comes from CMakeLists.txt; remove the old identity file
@@ -31,12 +31,14 @@ echo "."
 cp ../testplugin_pi/.clang-format ./
 cp ../testplugin_pi/.cmake-format.yaml ./
 cp ../testplugin_pi/.editorconfig ./
+# Keep a plugin's own .gitattributes
+[ -f ./.gitattributes ] || cp ../testplugin_pi/.gitattributes ./
 cp ../testplugin_pi/.gitignore ./
 cp ../testplugin_pi/build-local-package-example.sh ./
 cp ../testplugin_pi/bldwin.bat ./
 cp ../testplugin_pi/bldwin.sh ./
 cp ../testplugin_pi/bldwin64.bat ./
-cp ../testplugin_pi/bldwin-3264.bat ./
+cp ../testplugin_pi/bldwin64.sh ./
 cp ../testplugin_pi/mod-add-new.bat ./
 cp ../testplugin_pi/mod-add-new.sh ./
 cp ../testplugin_pi/mod-rm+add.bat ./
