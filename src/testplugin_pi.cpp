@@ -35,6 +35,7 @@
 #include <wx/event.h>
 #include <wx/sysopt.h>
 #include <wx/dir.h>
+#include <wx/filename.h>
 #include <wx/stdpaths.h>
 #include <wx/filefn.h>
 #include <wx/msgdlg.h>
@@ -132,8 +133,34 @@ extern "C" DECL_EXP void destroy_pi(opencpn_plugin* p)
 //
 //---------------------------------------------------------------------------------------------------------
 
+#ifdef __OCPN__ANDROID__
+// As in celestial_navigation_pi: OpenCPN copies the Plugins-list icon with
+// pbm0->GetSubBitmap(), then unloads a disabled plugin (a new import starts
+// disabled) and keeps the copy. GetSubBitmap() is virtual, so it runs in
+// whichever wx built the wxBitmap object. On Android this plugin links its
+// own static wx, so a wxBitmap built here leaves the copy pointing into the
+// unloaded library and the next Plugins list crashes in wxGDIObject::IsOk().
+// m_panelBitmap is therefore initialized directly from GetBitmapFromSVGFile(),
+// which C++17 guarantees constructs it in place inside OpenCPN. Assigning or
+// copying into it would run this library's wx again.
+static_assert(__cplusplus >= 201703L,
+              "Android panel icon relies on C++17 guaranteed copy elision");
+
+static wxBitmap HostBuiltPanelBitmap()
+{
+    wxFileName fn;
+    fn.SetPath(GetPluginDataDir("testplugin_pi"));
+    fn.AppendDir(wxT("data"));
+    fn.SetFullName(wxT("testplugin.svg"));
+    return GetBitmapFromSVGFile(fn.GetFullPath(), 32, 32);
+}
+#endif
+
 testplugin_pi::testplugin_pi(void *ppimgr)
 :opencpn_plugin_118(ppimgr)
+#ifdef __OCPN__ANDROID__
+, m_panelBitmap(HostBuiltPanelBitmap())
+#endif
 {
     // Create the PlugIn icons
     g_ppimgr = ppimgr;
@@ -449,7 +476,12 @@ void testplugin_pi::SetCursorLatLon(double lat, double lon)
 
 wxBitmap *testplugin_pi::GetPlugInBitmap()
 {
+#ifdef __OCPN__ANDROID__
+    // built by OpenCPN in the constructor: never assign to it
+    return &m_panelBitmap;
+#else
     return &m_ptpicons->m_bm_testplugin_pi;
+#endif
 }
 
 void testplugin_pi::appendOSDirSlash(wxString* pString)

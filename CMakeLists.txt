@@ -75,9 +75,9 @@ set(LONG_DESCRIPTION
 
 set(VERSION_MAJOR "1")
 set(VERSION_MINOR "0")
-set(VERSION_PATCH "368")
+set(VERSION_PATCH "369")
 set(VERSION_TWEAK "0")
-set(VERSION_DATE "11/12/2026") # DD/MM/YYYY format
+set(VERSION_DATE "20/12/2026") # DD/MM/YYYY format
 set(OCPN_MIN_VERSION "ov58")
 
 set(OCPN_API_VERSION_MAJOR "1")
@@ -118,7 +118,8 @@ set(XML_DESCRIPTION ${LONG_DESCRIPTION})
 
 option(PLUGIN_USE_SVG "Use SVG graphics" ON)
 
-set(CMAKE_CXX_STANDARD 11)
+# 17: the Android panel icon needs guaranteed copy elision, see testplugin_pi.cpp
+set(CMAKE_CXX_STANDARD 17)
 
 # Use local version of GLU library requires libs/glu directory
 set(USE_LOCAL_GLU FALSE)
