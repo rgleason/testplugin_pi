@@ -4,7 +4,8 @@ setlocal enabledelayedexpansion
 echo RUN THIS PLUGIN FROM INSIDE THE PLUGIN DIRECTORY
 REM -----------------------------------------------------------
 REM Windows x64-only build
-REM wxWidgets root: WX_ROOT, default ..\ocpn_wxWidgets (next to the plugin)
+REM wxWidgets 3.4.0 x64: WX_ROOT, default %OCPN_ROOT64%\cache\wxWidgets-3.4.0
+REM   (downloaded by opencpn_64\buildwin\win_deps_x64.bat)
 REM OpenCPN x64: OCPN_ROOT64, default ..\opencpn_64
 REM Creates tarball with metadata.xml injected (DOUBLE‑TAR REPACK)
 REM Copies x64 DLL/PDB → opencpn-x64 runtime
@@ -16,9 +17,20 @@ REM -----------------------------------------------------------
 set PATH=C:\Program Files\Git\usr\bin;%PATH%
 
 REM -----------------------------------------------------------
-REM wxWidgets root
+REM OpenCPN x64 root and wxWidgets - must match the wxWidgets OpenCPN uses
 REM -----------------------------------------------------------
-if not defined WX_ROOT for %%I in ("%cd%\..\ocpn_wxWidgets") do set "WX_ROOT=%%~fI"
+if not defined OCPN_ROOT64 for %%I in ("%cd%\..\opencpn_64") do set "OCPN_ROOT64=%%~fI"
+if not defined WX_ROOT set "WX_ROOT=%OCPN_ROOT64%\cache\wxWidgets-3.4.0"
+set "WX_LIB=%WX_ROOT%\lib\vc14x_x64_dll"
+if not exist "%WX_LIB%\wxmsw34u_core.lib" (
+    echo ERROR: wxWidgets 3.4 x64 not found in "%WX_LIB%"
+    exit /b 1
+)
+set "PATH=%WX_LIB%;%PATH%"
+
+REM Package naming: wx34 / msvc-64. Overrides any machine-wide WX_VER.
+set WX_VER=34
+set OCPN_ARCH=64
 
 REM -----------------------------------------------------------
 REM Plugin paths
@@ -33,7 +45,6 @@ echo PLUGIN_ROOT: %PLUGIN_ROOT%
 REM -----------------------------------------------------------
 REM OpenCPN x64 destination
 REM -----------------------------------------------------------
-if not defined OCPN_ROOT64 for %%I in ("%cd%\..\opencpn_64") do set "OCPN_ROOT64=%%~fI"
 set OCPN_BUILD64=%OCPN_ROOT64%\build\RelWithDebInfo\plugins
 
 echo Win64 destination: %OCPN_BUILD64%
@@ -41,17 +52,11 @@ echo Win64 destination: %OCPN_BUILD64%
 REM ============================================================
 REM                       X64 BUILD ONLY
 REM ============================================================
-echo Removing build directories
-set BUILD=%PLUGIN_ROOT%\build
+REM Only build64 is removed; build belongs to the Win32 build
 set BUILD64=%PLUGIN_ROOT%\build64
 if exist "%BUILD64%" (
     echo Removing existing x64 build directory...
     rmdir /S /Q "%BUILD64%"
-	rmdir /S /Q "%BUILD%"
-)
-if exist "%BUILD%" (
-    echo Removing existing x64 build directory...
-	rmdir /S /Q "%BUILD%"
 )
 
 mkdir "%BUILD64%"
@@ -61,10 +66,10 @@ REM ------------------------------------------------------------
 REM Configure x64 build
 REM ------------------------------------------------------------
 echo Configuring x64 build...
-cmake -T v143 -A x64 ^
-  -DwxWidgets_ROOT_DIR=%WX_ROOT% ^
-  -DwxWidgets_LIB_DIR=%WX_ROOT%\lib\vc_x64_dll ^
-  -DwxWidgets_INCLUDE_DIRS=%WX_ROOT%\lib\vc_x64_dll\mswud ^
+cmake -G "Visual Studio 17 2022" -T v143 -A x64 ^
+  -DwxWidgets_ROOT_DIR="%WX_ROOT%" ^
+  -DwxWidgets_LIB_DIR="%WX_LIB%" ^
+  -DwxWidgets_CONFIGURATION=mswu ^
   -DOCPN_TARGET=MSVC ^
   -DWEATHER_ROUTING_STANDALONE_API=ON ^
   .. >>OUTPUT.TXT 2>&1
