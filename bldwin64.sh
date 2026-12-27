@@ -30,6 +30,9 @@ command -v cygpath >/dev/null || fail "run this from Git Bash on Windows"
 # -----------------------------------------------------------
 PLUGIN_ROOT=$PWD
 PLUGIN_NAME=$(basename "$PLUGIN_ROOT")
+# The folder may be Deviation_pi while the package is deviation_pi-...: match
+# file names whatever the case, as Windows does.
+shopt -s nocaseglob
 BUILD64=$PLUGIN_ROOT/build64
 [ -f "$PLUGIN_ROOT/CMakeLists.txt" ] || fail "no CMakeLists.txt in $PLUGIN_ROOT"
 

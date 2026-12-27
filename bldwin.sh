@@ -45,6 +45,9 @@ echo "BUILD_DIR:   $BUILD_DIR"
 # 2. Detect plugin name from directory
 # ------------------------------------------------------------
 PLUGIN_NAME="$(basename "$PLUGIN_ROOT")"
+# The folder may be Deviation_pi while the package is deviation_pi-...: match
+# file names whatever the case, as Windows does.
+shopt -s nocaseglob
 echo "Plugin name detected: $PLUGIN_NAME"
 
 # ------------------------------------------------------------
